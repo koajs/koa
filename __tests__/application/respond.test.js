@@ -125,6 +125,24 @@ describe('app.respond', () => {
       assert(!res.text)
     })
 
+    it('should send the JSON null representation length without a body', async () => {
+      const app = new Koa()
+
+      app.use(ctx => {
+        ctx.type = 'json'
+        ctx.length = 12
+        ctx.body = null
+      })
+
+      const res = await request(app.callback())
+        .head('/')
+        .expect(200)
+        .expect('Content-Type', 'application/json; charset=utf-8')
+        .expect('Content-Length', '4')
+
+      assert(!res.text)
+    })
+
     it('should keep string headers', async () => {
       const app = new Koa()
 
