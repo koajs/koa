@@ -32,9 +32,11 @@ function sample (revision, { name, parameters }, maxRequestsPerPhase) {
 }
 
 async function smoke () {
+  const validation = { allowZeroCpu: true }
   for (const workload of workloads()) {
     const result = await sample(process.cwd(), workload, 1)
-    validateMetrics(workload.name, result.metrics)
+    validateMetrics(workload.name, result.metrics, validation)
+    validateResources(workload.name, result)
   }
 }
 
@@ -91,6 +93,7 @@ function mean (first, second) {
 }
 
 function difference (baseline, candidate) {
+  if (baseline === 0) return '—'
   const change = 100 * (candidate / baseline - 1)
   const sign = change > 0 ? '+' : ''
   const percent = `${sign}${number(change)}%`
@@ -130,15 +133,24 @@ function metricRow (entry, name, [key, verdict]) {
   return row
 }
 
+function resourceRow (entry, key, title) {
+  const name = label(entry.workload)
+  const { base, head, release } = entry[key]
+  const unavailable = entry.release?.error || release === undefined
+  let releaseValue
+  if (entry.release) releaseValue = unavailable ? null : release
+  const values = comparisonValues(base, head, releaseValue)
+  const cells = [name, title].concat(values, labels.resourceResult)
+  const row = tableRow(cells)
+  return row
+}
+
 function rows (entry) {
   const name = label(entry.workload)
   const measurements = Object.entries(entry.verdict).map(metric => metricRow(entry, name, metric))
   if (!entry.peakRssMiB) return measurements
-  const { base, head, release } = entry.peakRssMiB
-  const releasePeak = entry.release ? release ?? null : undefined
-  const values = comparisonValues(base, head, releasePeak)
-  const cells = [name, memoryLabel].concat(values, labels.memoryResult)
-  const withMemory = measurements.concat(tableRow(cells))
+  const memory = resourceRow(entry, 'peakRssMiB', memoryLabel)
+  const withMemory = measurements.concat(memory)
   return withMemory
 }
 
@@ -213,6 +225,7 @@ function reportNotes (counts, hasMemory, release) {
   const lines = [
     notes.orders,
     counts.p99Ms && notes.latency,
+    counts.cpuUsPerRequest && notes.cpu,
     hasMemory && notes.memory,
     counts.parseUs && notes.parse,
     hasInconclusive && notes.calibration,
@@ -276,14 +289,30 @@ function runSample (root, workload, flags = []) {
 }
 
 function metricNames (name) {
-  const keys = name === 'search-params' ? ['parseUs'] : ['p99Ms', 'requestsPerSec']
+  const keys = name === 'search-params' ? ['parseUs'] : ['cpuUsPerRequest', 'p99Ms', 'requestsPerSec']
   return keys
 }
 
-function validateMetrics (name, metrics) {
+function validateMetrics (name, metrics, { allowZeroCpu = false } = {}) {
   const keys = metricNames(name)
   assert.deepEqual(Object.keys(metrics).sort(), keys, errors.sampleMetrics(name))
-  for (const key of keys) assert.ok(Number.isFinite(metrics[key]) && metrics[key] > 0, errors.invalidMetric(name, key))
+  for (const key of keys) {
+    const value = metrics[key]
+    const zeroCpu = allowZeroCpu && key === 'cpuUsPerRequest' && value === 0
+    const valid = Number.isFinite(value) && (value > 0 || zeroCpu)
+    assert.ok(valid, errors.invalidMetric(name, key))
+  }
+}
+
+function validateResources (name, sample) {
+  if (name === 'search-params') return
+  assert.ok(sample.resources, errors.invalidMetric(name, 'resources'))
+  const { requests, userUs, systemUs, cpuUsPerRequest } = sample.resources
+  const usage = { user: userUs, system: systemUs }
+  const expected = http.cpuMetrics(usage, requests)
+  assert.equal(cpuUsPerRequest, expected.cpuUsPerRequest, errors.invalidMetric(name, 'cpuUsPerRequest'))
+  const validPeak = Number.isFinite(sample.peakRssMiB) && sample.peakRssMiB > 0
+  assert.ok(validPeak, errors.invalidMetric(name, 'peakRssMiB'))
 }
 
 function measure (root, workload, log, { phase, round, side, peaks }) {
@@ -292,6 +321,7 @@ function measure (root, workload, log, { phase, round, side, peaks }) {
   fs.appendFileSync(log, JSON.stringify(entry) + '\n')
   const { metrics, peakRssMiB } = result
   validateMetrics(workload.name, metrics)
+  validateResources(workload.name, result)
   const hasPeak = peaks && peakRssMiB !== undefined
   if (hasPeak) peaks[side] = Math.max(peaks[side] ?? 0, peakRssMiB)
   return metrics
@@ -508,4 +538,4 @@ if (require.main === module) {
   })
 }
 
-module.exports = { summary, calibrate, compareAttempts, render, evidence, profiles }
+module.exports = { summary, calibrate, compareAttempts, render, evidence, profiles, validateMetrics, validateResources, compare }

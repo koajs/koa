@@ -5,8 +5,280 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { it } = require('node:test')
-const { calibrate, compareAttempts, render, evidence, profiles } = require('./index')
+const { calibrate, compareAttempts, render, evidence, profiles, validateMetrics, validateResources, compare } = require('./index')
+const http = require('../utils/http')
+const applicationFixture = require('./application')
+const responseFixture = require('./response')
 const supportsBenchmarkRuntime = Number(process.versions.node.split('.')[0]) >= 20
+const skipBenchmark = !supportsBenchmarkRuntime
+const benchmarkTest = { skip: skipBenchmark }
+const root = path.resolve(__dirname, '../..')
+
+it('uses identical benchmark settings for pull requests and pushes', () => {
+  const source = 'process.stdout.write(JSON.stringify(require("./tests/utils/http").settings))'
+  const events = ['pull_request', 'push']
+  const profiles = require('./index.json')
+  events.forEach(event => {
+    const env = Object.assign({}, process.env, { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: event })
+    const result = spawnSync(process.execPath, ['-e', source], { cwd: root, env, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    const settings = JSON.parse(result.stdout)
+    assert.deepEqual(settings, profiles.pullRequest)
+  })
+})
+
+it('normalizes server CPU by completed requests', () => {
+  const actual = http.cpuMetrics({ user: 80000, system: 20000 }, 10000)
+  const expected = { requests: 10000, userUs: 80000, systemUs: 20000, cpuUsPerRequest: 10 }
+  assert.deepEqual(actual, expected)
+  assert.equal(http.cpuMetrics({ user: 0, system: 0 }, 1).cpuUsPerRequest, 0)
+})
+
+it('rejects invalid CPU counters and request counts', () => {
+  const invalidCounters = [-1, NaN, Infinity]
+  invalidCounters.forEach(value => {
+    assert.throws(() => { http.cpuMetrics({ user: value, system: 0 }, 1) }, assert.AssertionError)
+    assert.throws(() => { http.cpuMetrics({ user: 0, system: value }, 1) }, assert.AssertionError)
+  })
+  const invalidCounts = [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]
+  invalidCounts.forEach(requests => {
+    assert.throws(() => { http.cpuMetrics({ user: 1, system: 1 }, requests) }, assert.AssertionError)
+  })
+})
+
+it('accepts zero CPU counters in smoke checks', benchmarkTest, () => {
+  temporaryDirectory(directory => {
+    const preload = path.join(directory, 'zero-cpu.js')
+    fs.writeFileSync(preload, 'process.cpuUsage = () => ({ user: 0, system: 0 })\n')
+    const executable = path.join(__dirname, 'index.js')
+    const args = ['--require', preload, executable, '--smoke']
+    const result = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+  })
+})
+
+it('requires positive CPU metrics for paired comparisons', () => {
+  const metrics = { cpuUsPerRequest: 0, p99Ms: 2, requestsPerSec: 5000 }
+  const options = { allowZeroCpu: true }
+  assert.equal(validateMetrics('response', metrics, options), undefined)
+  assert.throws(() => { validateMetrics('response', metrics) }, { message: 'response: invalid cpuUsPerRequest' })
+  const invalid = [['cpuUsPerRequest', -1], ['cpuUsPerRequest', NaN], ['cpuUsPerRequest', Infinity], ['p99Ms', 0], ['requestsPerSec', 0]]
+  invalid.forEach(([key, value]) => {
+    const sample = Object.assign({}, metrics, { cpuUsPerRequest: 1 })
+    sample[key] = value
+    assert.throws(() => { validateMetrics('response', sample, options) })
+  })
+})
+
+it('counts warmups and HEAD checks in the CPU window', benchmarkTest, async () => {
+  const applicationParameters = { depth: 0 }
+  const responseParameters = { headItems: 1 }
+  const cases = [
+    { fixture: applicationFixture, parameters: applicationParameters, requests: 4 },
+    { fixture: responseFixture, parameters: responseParameters, requests: 6 }
+  ]
+  for (const { fixture, parameters, requests } of cases) {
+    const result = await http(root, fixture, parameters, 1)
+    assert.equal(result.resources.requests, requests)
+    assert.ok(Number.isFinite(result.resources.cpuUsPerRequest))
+    assert.ok(result.resources.cpuUsPerRequest >= 0)
+    assert.equal(result.metrics.cpuUsPerRequest, result.resources.cpuUsPerRequest)
+    assert.ok(result.peakRssMiB > 0)
+  }
+})
+
+function delayedFinish (app) {
+  app.use((ctx, next) => {
+    const { res } = ctx
+    const emit = res.emit
+    res.emit = function (event, ...args) {
+      const finishing = event === 'finish'
+      if (!finishing) return emit.call(this, event, ...args)
+      setTimeout(() => { emit.call(this, event, ...args) }, 250)
+      return true
+    }
+    return next()
+  })
+  const request = applicationFixture(app, { depth: 0 })
+  return request
+}
+
+it('waits for response finishes before measuring completed requests', benchmarkTest, async () => {
+  const result = await http(root, delayedFinish, {}, 1)
+  assert.equal(result.resources.requests, 4)
+})
+
+it('calibrates CPU with the throughput and parsing noise limit', () => {
+  const ratios = [1.11, 1.02, 1.03, 1.04]
+  const rounds = []
+  const tolerance = calibrate(['cpuUsPerRequest'], round => {
+    rounds.push(round)
+    const cpuUsPerRequest = Math.log(ratios[round - 1])
+    const control = { cpuUsPerRequest }
+    return control
+  })
+  assert.deepEqual(rounds, [1, 2, 3, 4])
+  assert.equal(tolerance.cpuUsPerRequest, Math.log(1.11))
+})
+
+function cpuPair (headUs) {
+  const base = { cpuUsPerRequest: 10 }
+  const head = { cpuUsPerRequest: headUs }
+  const cpuUsPerRequest = Math.log(headUs / 10)
+  const changes = { cpuUsPerRequest }
+  const pair = { base, head, changes }
+  return pair
+}
+
+it('confirms CPU regressions in both run orders before failing', () => {
+  const tolerance = { cpuUsPerRequest: Math.log(1.1) }
+  const regression = compareAttempts(tolerance, () => cpuPair(12))
+  assert.equal(regression.verdict.cpuUsPerRequest, 'fail')
+  assert.deepEqual(regression.votes.cpuUsPerRequest, [true, true])
+  const balanced = compareAttempts(tolerance, round => cpuPair(round % 2 ? 12 : 9))
+  assert.equal(balanced.verdict.cpuUsPerRequest, 'pass')
+  const noisy = compareAttempts({ cpuUsPerRequest: null }, () => cpuPair(12))
+  assert.equal(noisy.verdict.cpuUsPerRequest, 'inconclusive')
+})
+
+it('validates HTTP resource samples', () => {
+  const resources = { requests: 10000, userUs: 80000, systemUs: 20000, cpuUsPerRequest: 10 }
+  const sample = { resources, peakRssMiB: 64 }
+  assert.equal(validateResources('application', sample), undefined)
+  assert.throws(() => { validateResources('request', { peakRssMiB: 64 }) }, { message: 'request: invalid resources' })
+  const invalidPeaks = [0, -1, NaN, Infinity, undefined]
+  invalidPeaks.forEach(peakRssMiB => {
+    assert.throws(() => { validateResources('request', { resources, peakRssMiB }) })
+  })
+  const invalidResources = [['cpuUsPerRequest', 12], ['requests', 0], ['userUs', -1], ['systemUs', Infinity]]
+  invalidResources.forEach(([key, value]) => {
+    const resourcesWithError = Object.assign({}, resources)
+    resourcesWithError[key] = value
+    const invalidSample = { resources: resourcesWithError, peakRssMiB: 64 }
+    assert.throws(() => { validateResources('request', invalidSample) })
+  })
+  const parsingMetrics = { parseUs: 1 }
+  assert.equal(validateResources('search-params', { metrics: parsingMetrics }), undefined)
+})
+
+function assertCpuChanges ({ orders }) {
+  orders.forEach(({ base, head, changes }) => {
+    const expected = Math.log(head.cpuUsPerRequest / base.cpuUsPerRequest)
+    assert.equal(changes.cpuUsPerRequest, expected)
+  })
+}
+
+it('includes CPU in control, comparison and release metrics', benchmarkTest, () => {
+  temporaryDirectory(directory => {
+    const parameters = { size: 8, kind: 'distinct', maxRequestsPerPhase: 1 }
+    const workload = { name: 'request', parameters }
+    const entry = compare({ base: root, head: root, release: root }, workload, directory)
+    const lines = fs.readFileSync(path.join(directory, 'samples.jsonl'), 'utf8').trim().split('\n')
+    const records = lines.map(line => JSON.parse(line))
+    assert.ok(records.some(record => record.phase === 'control'))
+    records.forEach(({ result }) => {
+      assert.equal(result.metrics.cpuUsPerRequest, result.resources.cpuUsPerRequest)
+    })
+    assert.deepEqual(Object.keys(entry.tolerance).sort(), ['cpuUsPerRequest', 'p99Ms', 'requestsPerSec'])
+    assert.ok(['pass', 'fail', 'inconclusive'].includes(entry.verdict.cpuUsPerRequest))
+    entry.attempts.forEach(assertCpuChanges)
+    assert.ok(entry.attempts[0].base.cpuUsPerRequest > 0)
+    assert.ok(entry.attempts[0].head.cpuUsPerRequest > 0)
+    assert.ok(entry.release.metrics.cpuUsPerRequest > 0)
+  })
+})
+
+it('omits resource values for a failed release', benchmarkTest, () => {
+  temporaryDirectory(directory => {
+    const release = path.join(directory, 'release')
+    fs.mkdirSync(path.join(release, 'lib'), { recursive: true })
+    fs.writeFileSync(path.join(release, 'package.json'), '{ "version": "0.0.0" }')
+    fs.writeFileSync(path.join(release, 'lib/application.js'), "throw new Error('release unavailable')\n")
+    const parameters = { size: 8, kind: 'distinct', maxRequestsPerPhase: 1 }
+    const workload = { name: 'request', parameters }
+    const entry = compare({ base: root, head: root, release }, workload, directory)
+    assert.match(entry.release.error, /release unavailable/)
+    assert.equal(entry.release.metrics, undefined)
+    assert.equal(Object.hasOwn(entry.peakRssMiB, 'release'), false)
+  })
+})
+
+function renderEntry (entry) {
+  const keys = Object.keys(entry.verdict)
+  const metrics = Object.fromEntries(keys.map(key => [key, key === 'requestsPerSec' ? 5000 : 2]))
+  const head = Object.assign({}, metrics)
+  if (keys.includes('cpuUsPerRequest')) {
+    metrics.cpuUsPerRequest = 10
+    head.cpuUsPerRequest = 12
+  }
+  const attempts = [{ base: metrics, head }]
+  const votes = Object.fromEntries(keys.map(key => [key, [false]]))
+  const tolerance = Object.fromEntries(keys.map(key => [key, 0]))
+  const result = Object.assign({}, entry, { attempts, votes, tolerance })
+  if (entry.workload.name === 'search-params') return result
+  result.peakRssMiB = { base: 64, head: 68 }
+  return result
+}
+
+it('renders CPU verdicts alongside informational memory comparisons', () => {
+  const entry = renderEntry(reportEntries()[0])
+  const summary = render({}, [entry])
+  assert.match(summary, /\| CPU \(µs\/request\) \| 10 \| 12 \| \+20% \| 0% \| 1 \| pass \|/)
+  assert.match(summary, /\| Peak benchmark worker RSS \(MiB\) \| 64 \| 68 \| \+6\.25% \| — \| — \| info \|/)
+})
+
+it('renders unavailable and zero release CPU baselines', () => {
+  const entry = renderEntry(reportEntries()[0])
+  entry.attempts[0].base.cpuUsPerRequest = 0
+  const metrics = { p99Ms: 2, requestsPerSec: 5000, cpuUsPerRequest: 0 }
+  entry.release = { version: '3.3.0', metrics }
+  const zero = render({}, [entry])
+  assert.ok(zero.includes('| CPU (µs/request) | 0 | 0 | 12 | — | — | 0% | 1 | pass |'))
+  entry.release = { version: '3.3.0', error: 'release unavailable' }
+  const unavailable = render({}, [entry])
+  assert.ok(unavailable.includes('| CPU (µs/request) | unavailable | 0 | 12 | — | unavailable | 0% | 1 | pass |'))
+})
+
+it('renders resource rows for every configured HTTP workload', () => {
+  const report = reportEntries().map(renderEntry)
+  const summary = render({}, report)
+  const rows = summary.split('\n').filter(line => line.startsWith('| ')).slice(2)
+  assert.equal(rows.length, 37)
+  const counts = {}
+  rows.forEach(row => {
+    const [, metric] = row.split(' | ')
+    counts[metric] = (counts[metric] ?? 0) + 1
+  })
+  assert.deepEqual(counts, { 'p99 from scheduled start (ms)': 8, 'Requests/s': 8, 'CPU (µs/request)': 8, 'Peak benchmark worker RSS (MiB)': 8, 'Parse (µs)': 5 })
+  const parsing = report.filter(entry => entry.workload.name === 'search-params')
+  parsing.forEach(entry => {
+    assert.equal(entry.cpuUsPerRequest, undefined)
+    assert.equal(entry.peakRssMiB, undefined)
+  })
+})
+
+it('fails suite checks for confirmed CPU regressions', () => {
+  const report = reportEntries().map(renderEntry)
+  report.filter(entry => entry.workload.name !== 'search-params').forEach(entry => {
+    entry.peakRssMiB = { base: 64, head: 640 }
+  })
+  const accepted = checkReport(report)
+  assert.equal(accepted.status, 0, accepted.stderr)
+  report[0].verdict.cpuUsPerRequest = 'fail'
+  const rejected = checkReport(report)
+  assert.equal(rejected.status, 1)
+  assert.match(rejected.stdout, /CPU \(µs\/request\).*1 failed/)
+})
+
+it('requires conclusive CPU evidence across HTTP workloads', () => {
+  const report = reportEntries()
+  report.filter(entry => entry.workload.name !== 'search-params').forEach(entry => {
+    entry.verdict.cpuUsPerRequest = 'inconclusive'
+  })
+  const rejected = checkReport(report)
+  assert.equal(rejected.status, 1)
+  assert.match(rejected.stdout, /Insufficient evidence for CPU \(µs\/request\)/)
+})
 
 function temporaryDirectory (run) {
   const output = path.resolve(__dirname, '../../coverage')
@@ -24,7 +296,7 @@ function reportEntries (p99Ms = 'pass') {
   const names = ['application', 'request', 'response', 'search-params']
   const entries = names.flatMap(name => {
     const parameters = require('./' + name + '/index.json')
-    const verdict = name === 'search-params' ? { parseUs: 'pass' } : { p99Ms, requestsPerSec: 'pass' }
+    const verdict = name === 'search-params' ? { parseUs: 'pass' } : { p99Ms, requestsPerSec: 'pass', cpuUsPerRequest: 'pass' }
     const group = parameters.map(parameters => ({ workload: { name, parameters }, verdict: { ...verdict } }))
     return group
   })
@@ -84,7 +356,7 @@ it('rejects benchmark reports with absent or invalid verdicts', () => {
   const missing = checkReport(report)
   assert.equal(missing.status, 1)
   assert.match(missing.stderr, /Missing benchmark verdicts/)
-  report[0].verdict = { p99Ms: 'unknown', requestsPerSec: 'pass' }
+  report[0].verdict = { p99Ms: 'unknown', requestsPerSec: 'pass', cpuUsPerRequest: 'pass' }
   const invalid = checkReport(report)
   assert.equal(invalid.status, 1)
   assert.match(invalid.stderr, /Invalid benchmark verdict/)
