@@ -1,8 +1,8 @@
 'use strict'
 
-const metrics = { parseUs: 'Parse (µs)', p99Ms: 'p99 from scheduled start (ms)', requestsPerSec: 'Requests/s' }
+const metrics = { parseUs: 'Parse (µs)', p99Ms: 'p99 from scheduled start (ms)', requestsPerSec: 'Requests/s', cpuUsPerRequest: 'CPU (µs/request)' }
 const memoryLabel = 'Peak benchmark worker RSS (MiB)'
-const memoryResult = ['—', '—', 'info']
+const resourceResult = ['—', '—', 'info']
 
 const labels = {
   application: depth => `application · depth ${depth}`,
@@ -11,7 +11,7 @@ const labels = {
   query: (name, size, kind) => `${name} · ${size} ${kind}`,
   unstable: 'unstable control',
   unavailable: 'unavailable',
-  memoryResult
+  resourceResult
 }
 
 const workload = ['Component', 'Metric']
@@ -23,9 +23,10 @@ const columns = { workload, base, release, verdict }
 const notes = {
   orders: 'Paired deltas show the deciding attempt (base first / head first). Base and head values average the two orders. Both orders must exceed the largest observed base-against-base difference to trigger a retry.',
   latency: 'p99 measures time from the scheduled start until the response body is read, including any wait to send the request.',
+  cpu: 'CPU is server-process user + system CPU per completed request, using the same paired comparisons and regression checks as latency and throughput. The full workload window includes warmups, HEAD connection checks, and server-side harness overhead. The load generator runs in a separate process.',
   memory: 'Each revision reports its highest worker RSS across HTTP comparison samples. This includes Node, Koa, the benchmark harness, and fixture setup. The load generator runs in a separate process. Memory is informational.',
   parse: 'Parse time is the median of per-parse batch averages.',
-  calibration: 'Inconclusive metrics failed calibration: fewer than three of six base pairs met the noise limit (1.20× for p99, 1.10× for throughput and parsing).',
+  calibration: 'Inconclusive metrics failed calibration: fewer than three of six base pairs met the noise limit (1.20× for p99, 1.10× for CPU, throughput and parsing).',
   coverage: 'Each metric type in the complete suite requires at least one conclusive result. Any confirmed regression fails the run.',
   release: 'Lower times and higher requests/s are faster. Release timings and throughput average two warmed samples. The pass/fail decision compares the proposed merge with master.',
   bootstrap: 'Both revisions were timed with the proposed harness and workload settings.',
