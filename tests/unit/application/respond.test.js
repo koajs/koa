@@ -848,15 +848,16 @@ describe('app.respond', () => {
         .expect(204)
     })
 
-    it('should handle errors emitted before the stream is piped', async () => {
+    it('should handle errors emitted before the stream is piped', { timeout: 5000 }, async () => {
       const app = new Koa()
       const errors = []
 
       app.on('error', err => errors.push(err))
+      const errorReported = new Promise(resolve => app.once('error', resolve))
 
       app.use(async ctx => {
         ctx.body = fs.createReadStream('does not exist')
-        await new Promise(resolve => setTimeout(resolve, 50))
+        await errorReported
       })
 
       await request(app.callback())
@@ -867,11 +868,12 @@ describe('app.respond', () => {
       assert.strictEqual(errors[0].code, 'ENOENT')
     })
 
-    it('should handle errors when the stream is not piped for HEAD', async () => {
+    it('should handle errors when the stream is not piped for HEAD', { timeout: 5000 }, async () => {
       const app = new Koa()
       const errors = []
 
       app.on('error', err => errors.push(err))
+      const errorReported = new Promise(resolve => app.once('error', resolve))
 
       app.use(ctx => {
         ctx.body = fs.createReadStream('does not exist')
@@ -881,7 +883,7 @@ describe('app.respond', () => {
         .head('/')
         .expect(200)
 
-      await new Promise(resolve => setTimeout(resolve, 50))
+      await errorReported
       assert.strictEqual(errors.length, 1)
       assert.strictEqual(errors[0].code, 'ENOENT')
     })
