@@ -37,6 +37,13 @@ describe('res.length', () => {
       }
     })
 
+    it('returns the size of a Blob body', () => {
+      const res = response()
+      res.body = new Blob(['hello'])
+      res.remove('Content-Length')
+      assert.strictEqual(res.length, 5)
+    })
+
     describe('and a .body is set', () => {
       it('should return a number', () => {
         const res = response()
