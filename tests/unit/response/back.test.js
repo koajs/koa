@@ -20,6 +20,14 @@ describe('ctx.back([alt])', () => {
     assert.equal(ctx.response.header.location, 'https://example.com/login')
   })
 
+  it('should redirect to the same origin referrer with a noncanonical Host header', () => {
+    for (const host of ['EXAMPLE.COM', 'example.com:80']) {
+      const ctx = context({ url: '/', headers: { host, referer: 'http://example.com/login' } })
+      ctx.back()
+      assert.equal(ctx.response.header.location, 'http://example.com/login')
+    }
+  })
+
   it('should redirect to root if the same origin referrer is not present', () => {
     const ctx = context()
     ctx.req.headers.host = 'example.com'
