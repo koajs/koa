@@ -94,7 +94,7 @@ app.listen(3000);
   - `app.proxyIpHeader` proxy ip header, defaults to `X-Forwarded-For`
   - `app.maxIpsCount` max ips read from proxy ip header, defaults to 0 (means infinity)
   - `app.compose` - function to handle middleware composition
-  - `app.asyncLocalStorage` pass `true` or an instance of `AsyncLocalStorage` to enable async local storage. See below for details.
+  - `asyncLocalStorage` pass `true` or an instance of `AsyncLocalStorage` to enable async local storage. This option is only read by the constructor, so it cannot be set on `app` afterwards. See below for details.
 
   You can pass the settings to the constructor:
   ```js
