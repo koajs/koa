@@ -94,7 +94,6 @@ app.listen(3000);
   - `app.proxyIpHeader` proxy ip header, defaults to `X-Forwarded-For`
   - `app.maxIpsCount` max ips read from proxy ip header, defaults to 0 (means infinity)
   - `app.compose` - function to handle middleware composition
-  - `asyncLocalStorage` pass `true` or an instance of `AsyncLocalStorage` to enable async local storage. This option is only read by the constructor, so it cannot be set on `app` afterwards. See below for details.
 
   You can pass the settings to the constructor:
   ```js
@@ -106,6 +105,14 @@ app.listen(3000);
   const Koa = require('koa');
   const app = new Koa();
   app.proxy = true;
+  ```
+
+  `asyncLocalStorage` is the exception: it is only read by the constructor, so it has to be
+  passed there, either as `true` or as an instance of `AsyncLocalStorage`. Setting it on `app`
+  afterwards has no effect. See below for details.
+  ```js
+  const Koa = require('koa');
+  const app = new Koa({ asyncLocalStorage: true });
   ```
 
 ## app.listen(...)
