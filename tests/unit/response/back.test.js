@@ -65,6 +65,38 @@ describe('ctx.back([alt])', () => {
     assert.equal(ctx.response.header.location, '/fallback')
   })
 
+  it('should default to alt when the request target names a host other than the Host header', () => {
+    const ctx = context({ url: 'http://evil.com/', headers: { host: 'example.com', referer: 'http://evil.com/login' } })
+    ctx.back('/fallback')
+    assert.equal(ctx.response.header.location, '/fallback')
+  })
+
+  it('should default to alt when there is no Host header', () => {
+    const ctx = context({ url: '/', headers: { referer: 'http://example.com/return' } })
+    ctx.back('/fallback')
+    assert.equal(ctx.response.header.location, '/fallback')
+  })
+
+  it('should default to alt when the referrer scheme carries no authority', () => {
+    const ctx = context({ url: '/', headers: { host: 'localhost', referer: 'file:///etc/passwd', 'x-forwarded-proto': 'file' } })
+    ctx.app.proxy = true
+    ctx.back('/fallback')
+    assert.equal(ctx.response.header.location, '/fallback')
+  })
+
+  it('should default to alt when the referrer scheme rejects the port the Host header carries', () => {
+    const ctx = context({ url: '/', headers: { host: 'localhost:3000', referer: 'file://otherhost/x' } })
+    ctx.back('/fallback')
+    assert.equal(ctx.response.header.location, '/fallback')
+  })
+
+  it('should default to alt when the referrer drops a port the Host header states', () => {
+    const ctx = context({ url: '/', headers: { host: 'example.com:443', referer: 'http://example.com/x', 'x-forwarded-proto': 'https' } })
+    ctx.app.proxy = true
+    ctx.back('/fallback')
+    assert.equal(ctx.response.header.location, '/fallback')
+  })
+
   it('should default to alt', () => {
     const ctx = context()
     ctx.back('/index.html')
