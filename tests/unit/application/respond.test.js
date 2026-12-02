@@ -1,6 +1,9 @@
 'use strict'
 
 const { describe, it } = require('node:test')
+const { once } = require('node:events')
+const { createServer } = require('node:http')
+const { gzipSync } = require('node:zlib')
 const request = require('supertest')
 const statuses = require('statuses')
 const assert = require('node:assert/strict')
@@ -680,6 +683,68 @@ describe('app.respond', () => {
         .expect('content-type', 'text/plain')
 
       assert.strictEqual(res.text, 'Hello World')
+    })
+
+    it('should serve a decoded fetch body without the upstream encoding or length', async t => {
+      const body = 'Hello from fetch '.repeat(10)
+      const compressed = gzipSync(body)
+      const upstream = createServer((req, res) => {
+        res.writeHead(200, {
+          'Content-Encoding': 'gzip',
+          'Content-Length': compressed.length,
+          'Content-Type': 'text/plain',
+          'X-Upstream': 'example'
+        })
+        res.end(compressed)
+      }).listen(0, '127.0.0.1')
+      t.after(() => {
+        upstream.close()
+        upstream.closeAllConnections?.()
+      })
+      await once(upstream, 'listening')
+
+      const app = new Koa()
+      app.use(async ctx => {
+        ctx.body = await fetch(`http://127.0.0.1:${upstream.address().port}/`)
+      })
+
+      const response = await request(app.callback())
+        .get('/')
+        .timeout({ deadline: 2000 })
+        .expect(200, body)
+        .expect('Content-Type', 'text/plain')
+        .expect('X-Upstream', 'example')
+
+      assert.strictEqual(response.headers['content-encoding'], undefined)
+      assert.strictEqual(response.headers['content-length'], undefined)
+    })
+
+    it('should keep compression headers for constructed Response and Buffer bodies', async () => {
+      const body = 'Hello World'
+      const compressed = gzipSync(body)
+      const headers = {
+        'Content-Encoding': 'gzip',
+        'Content-Length': String(compressed.length),
+        'Content-Type': 'text/plain'
+      }
+
+      const app = new Koa()
+      app.use(ctx => {
+        if (ctx.path === '/response') {
+          ctx.body = new Response(compressed, { headers })
+        } else {
+          ctx.body = compressed
+          ctx.set(headers)
+        }
+      })
+
+      for (const path of ['/response', '/buffer']) {
+        await request(app.callback())
+          .get(path)
+          .expect(200, body)
+          .expect('Content-Encoding', 'gzip')
+          .expect('Content-Length', headers['Content-Length'])
+      }
     })
 
     it('should handle Response from fetch() with JSON', async () => {
