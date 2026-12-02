@@ -54,7 +54,7 @@
     "parseurl": "^1.3.3",
     "statuses": "^2.0.1",
     "type-is": "^2.0.1",
-    "vary": "^1.1.2"
+    "vary": "^2.0.0"
   },
   "devDependencies": {
     "ajv": "^6.15.0",
