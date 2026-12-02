@@ -78,6 +78,34 @@ describe('ctx.onerror(err)', () => {
     assert.deepStrictEqual(res.headers['set-cookie'], ['first=1', 'second=2'])
   })
 
+  for (const [description, name, value, http2] of [
+    ['an invalid name', 'X Invalid', 'value', false],
+    ['an invalid value', 'X-Invalid', '\u2014', false],
+    ['an HTTP/2 connection-specific header', 'Keep-Alive', 'timeout=5', true]
+  ]) {
+    it(`should skip ${description} in error headers`, async () => {
+      const app = new Koa()
+
+      app.use(ctx => {
+        ctx.throw(418, 'boom', {
+          headers: { [name]: value, 'X-Valid': 'value' }
+        })
+      })
+
+      const callback = app.callback()
+      const res = await request((req, res) => {
+        callback(req, res).catch(() => res.destroy())
+      }, { http2 })
+        .get('/')
+        .timeout({ deadline: 2000 })
+        .expect(418, 'boom')
+        .expect('Content-Type', 'text/plain; charset=utf-8')
+        .expect('X-Valid', 'value')
+
+      assert.strictEqual(res.headers[name.toLowerCase()], undefined)
+    })
+  }
+
   for (const [name, value, message] of [
     ['an Error', new Error('mock error'), 'mock error'],
     ['a BigInt', 1n, 'non-error thrown: 1n']
