@@ -1,0 +1,9 @@
+name = "koa_proofs"
+defaultTargets = ["Application"]
+
+[leanOptions]
+autoImplicit = false
+warningAsError = true
+
+[[lean_lib]]
+name = "Application"

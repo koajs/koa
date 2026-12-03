@@ -115,6 +115,30 @@ describe('app.respond', () => {
   })
 
   describe('when HEAD is used', () => {
+    it('skips serialization when a length is supplied', async () => {
+      const app = new Koa()
+      const payload = { foo: 'bar' }
+      let calls = 0
+      const body = { toJSON () { calls++; return payload } }
+      app.use(ctx => {
+        ctx.body = body
+        ctx.length = 13
+      })
+      await request(app.callback()).head('/').expect(200).expect('Content-Length', '13')
+      assert.strictEqual(calls, 0)
+    })
+
+    it('does not invoke a throwing serializer when a length is supplied', async () => {
+      const app = new Koa()
+      app.silent = true
+      const body = { toJSON () { throw new Error('HEAD must not serialize this body') } }
+      app.use(ctx => {
+        ctx.body = body
+        ctx.length = 13
+      })
+      await request(app.callback()).head('/').expect(200).expect('Content-Length', '13')
+    })
+
     it('should not respond with the body', async () => {
       const app = new Koa()
 
