@@ -847,6 +847,46 @@ describe('app.respond', () => {
         .get('/')
         .expect(204)
     })
+
+    it('should handle errors emitted before the stream is piped', { timeout: 5000 }, async () => {
+      const app = new Koa()
+      const errors = []
+
+      app.on('error', err => errors.push(err))
+      const errorReported = new Promise(resolve => app.once('error', resolve))
+
+      app.use(async ctx => {
+        ctx.body = fs.createReadStream('does not exist')
+        await errorReported
+      })
+
+      await request(app.callback())
+        .get('/')
+        .expect(500)
+
+      assert.strictEqual(errors.length, 1)
+      assert.strictEqual(errors[0].code, 'ENOENT')
+    })
+
+    it('should handle errors when the stream is not piped for HEAD', { timeout: 5000 }, async () => {
+      const app = new Koa()
+      const errors = []
+
+      app.on('error', err => errors.push(err))
+      const errorReported = new Promise(resolve => app.once('error', resolve))
+
+      app.use(ctx => {
+        ctx.body = fs.createReadStream('does not exist')
+      })
+
+      await request(app.callback())
+        .head('/')
+        .expect(200)
+
+      await errorReported
+      assert.strictEqual(errors.length, 1)
+      assert.strictEqual(errors[0].code, 'ENOENT')
+    })
   })
 
   describe('when using pipeline for streams', () => {
