@@ -33,6 +33,19 @@ jobs:
       run: npm test
     - if: matrix.node-version == '26.x'
       run: npm run lint
+    - name: Check Lean proofs
+      if: matrix.node-version == '26.x'
+      uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+      with:
+        lake-package-directory: tests/proofs
+        build: 'true'
+        test: 'false'
+        lint: 'false'
+        use-mathlib-cache: 'false'
+        use-github-cache: 'false'
+    - name: Check supplied-length HEAD handling with Lean
+      if: matrix.node-version == '26.x'
+      run: node tests/proofs/application/index.js
     - name: Run discovered tests with coverage
       if: matrix.node-version == '26.x'
       run: npm run test:coverage
