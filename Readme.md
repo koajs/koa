@@ -168,6 +168,8 @@ the general Koa guide.
 $ npm test
 ```
 
+CI also checks that HEAD skips serialization when a length is supplied; see [Contributing](CONTRIBUTING.md).
+
 ## Reporting vulnerabilities
 
 To report a security vulnerability, please do not open an issue, as this notifies attackers of the vulnerability. Instead, please email [dead_horse](mailto:heyiyu.deadhorse@gmail.com), [jonathanong](mailto:me@jongleberry.com), and [niftylettuce](mailto:niftylettuce@gmail.com) to disclose.
