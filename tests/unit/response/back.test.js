@@ -62,4 +62,22 @@ describe('ctx.back([alt])', () => {
     ctx.back('/home')
     assert.equal(ctx.response.header.location, '/home')
   })
+
+  it('should redirect to same-host Referer when Host has noncanonical casing or default port', () => {
+    const upper = context({ url: '/', headers: { host: 'EXAMPLE.COM', referer: 'http://example.com/return' } })
+    upper.back('/fallback')
+    assert.equal(upper.response.header.location, 'http://example.com/return')
+
+    const upperRel = context({ url: '/', headers: { host: 'EXAMPLE.COM', referer: '/return' } })
+    upperRel.back('/fallback')
+    assert.equal(upperRel.response.header.location, '/return')
+
+    const defaultHttpPort = context({ url: '/', headers: { host: 'example.com:80', referer: 'http://example.com/return' } })
+    defaultHttpPort.back('/fallback')
+    assert.equal(defaultHttpPort.response.header.location, 'http://example.com/return')
+
+    const nonDefaultPort = context({ url: '/', headers: { host: 'example.com:8080', referer: 'http://example.com/return' } })
+    nonDefaultPort.back('/fallback')
+    assert.equal(nonDefaultPort.response.header.location, '/fallback')
+  })
 })
