@@ -43,7 +43,7 @@
     "cookies": "~0.9.2",
     "delegates": "^1.0.0",
     "destroy": "^1.2.0",
-    "encodeurl": "^2.0.0",
+    "encodeurl": "^3.0.1",
     "escape-html": "^1.0.3",
     "fresh": "~0.5.2",
     "http-assert": "^1.5.0",
