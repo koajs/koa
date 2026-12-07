@@ -536,6 +536,25 @@ describe('app.respond', () => {
   })
 
   describe('when .body is undefined', () => {
+    for (const method of ['get', 'head']) {
+      it(`should preserve the implicit 404 for a missing JSON lookup on ${method.toUpperCase()}`, async () => {
+        const app = new Koa()
+        const records = new Map()
+        app.use(ctx => {
+          ctx.type = 'json'
+          ctx.body = records.get(ctx.path)
+        })
+
+        const res = await request(app.callback())[method]('/missing')
+          .expect(404)
+          .expect('Content-Type', 'application/json; charset=utf-8')
+          .expect('Content-Length', '4')
+
+        if (method === 'get') assert.strictEqual(res.text, 'null')
+        else assert(!res.text)
+      })
+    }
+
     it('should respond 204 by default', async () => {
       const app = new Koa()
 

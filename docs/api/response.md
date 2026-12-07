@@ -132,7 +132,7 @@ ctx.response.status = 204;
   - `Object` || `Array` json-stringified
   - `null` || `undefined` no content response
 
-When `ctx.type` is already `'application/json'`, assigning `null` or `undefined` sends the four-byte JSON value `null`. The status defaults to `200`. Set `ctx.status` explicitly to send a different status, such as `404`. Statuses that require an empty response, such as `204` and `304`, still have no body.
+When `ctx.type` is already `'application/json'`, assigning `null` sends the four-byte JSON value `null` and defaults the status to `200`. Assigning `undefined`, for example from a missing lookup, sends the same JSON value and keeps the current status (initially `404`). An explicitly chosen status takes precedence. Statuses that require an empty response, such as `204` and `304`, still have no body.
 
 For other content types, assigning `null` or `undefined` normally sets the status to `204`. To send an empty response with another status, set the status after the body:
 
