@@ -500,6 +500,22 @@ describe('app.respond', () => {
           .expect('null')
       })
 
+      for (const status of [204, 304]) {
+        it(`should keep a ${status} response empty`, async () => {
+          const app = new Koa()
+          app.use(ctx => {
+            ctx.status = status
+            ctx.type = 'json'
+            ctx.body = null
+          })
+
+          const res = await request(app.callback()).get('/').expect(status)
+          assert.strictEqual(res.text, '')
+          assert.strictEqual(res.headers['content-type'], undefined)
+          assert.strictEqual(res.headers['content-length'], undefined)
+        })
+      }
+
       it('should replace a previous Content-Length', async () => {
         const app = new Koa()
 
