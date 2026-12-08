@@ -20,6 +20,20 @@ describe('ctx.append(name, val)', () => {
     assert.deepStrictEqual(ctx.response.header['set-cookie'], ['foo=bar', 'fizz=buzz', 'hi=again'])
   })
 
+  it('should preserve an existing numeric zero', () => {
+    const ctx = context()
+    ctx.set('X-Offsets', 0)
+    ctx.append('X-Offsets', '10')
+    assert.deepStrictEqual(ctx.response.get('X-Offsets'), [0, '10'])
+  })
+
+  it('should replace an existing empty string', () => {
+    const ctx = context()
+    ctx.set('X-Offsets', '')
+    ctx.append('X-Offsets', '10')
+    assert.strictEqual(ctx.response.get('X-Offsets'), '10')
+  })
+
   it('should get reset by res.set(field, val)', () => {
     const ctx = context()
 
