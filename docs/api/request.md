@@ -299,6 +299,11 @@ If multiple types are supplied, the best match will be returned. If no matches a
 
 In the case of missing accept headers where any type is acceptable, the first type will be returned. Thus, the order of types you supply is important.
 
+By default, these methods use the current request headers. If middleware replaces
+`ctx.request.headers`, later middleware negotiates against the replacement.
+Assigning a negotiator to `ctx.accept` overrides the default until you clear it
+with `ctx.accept = null`.
+
 ### request.accepts(types)
 
   Check if the given `type(s)` is acceptable, returning the best match when true, otherwise `false`. The `type` value may be one or more mime type string

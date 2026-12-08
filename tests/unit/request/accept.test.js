@@ -47,4 +47,16 @@ describe('ctx.accept=', () => {
     ctx.accept = null
     assert.strictEqual(ctx.accepts('html', 'json'), 'json')
   })
+
+  it('should keep an explicitly assigned default instance until cleared', () => {
+    const ctx = context()
+    const original = ctx.accept
+    ctx.accept = original
+    ctx.req.headers = { accept: 'application/json' }
+    assert.strictEqual(ctx.accept, original)
+
+    ctx.accept = null
+    assert.notStrictEqual(ctx.accept, original)
+    assert.strictEqual(ctx.accepts('html', 'json'), 'json')
+  })
 })
