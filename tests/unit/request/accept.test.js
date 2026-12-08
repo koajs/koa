@@ -28,6 +28,15 @@ describe('ctx.accept', () => {
     ctx.request.header = {}
     assert.strictEqual(ctx.accepts('html', 'text'), 'html')
   })
+
+  it('should offer the first type when replacement headers contain an empty Accept', () => {
+    const ctx = context()
+    ctx.req.headers.accept = 'application/json'
+    assert.strictEqual(ctx.accepts('html', 'json'), 'json')
+
+    ctx.request.headers = { accept: '' }
+    assert.strictEqual(ctx.accepts('html', 'json'), 'html')
+  })
 })
 
 describe('ctx.accept=', () => {
