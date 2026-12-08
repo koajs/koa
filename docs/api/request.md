@@ -299,8 +299,9 @@ If multiple types are supplied, the best match will be returned. If no matches a
 
 In the case of missing accept headers where any type is acceptable, the first type will be returned. Thus, the order of types you supply is important.
 
-If middleware replaces `ctx.request.headers`, later calls to `ctx.accepts()`
-use the new headers, even if earlier middleware already checked the accepted types.
+Koa's default content negotiation uses the current request headers. If middleware
+replaces `ctx.request.headers`, the next `ctx.accepts()` call uses the replacement,
+even if earlier middleware already checked the accepted types.
 
 ### request.accepts(types)
 
