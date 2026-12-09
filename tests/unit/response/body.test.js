@@ -324,6 +324,23 @@ describe('res.body=', () => {
       res.body = new ReadableStream()
       assert.strictEqual(undefined, res.header['content-length'])
     })
+
+    it('should remove a Content-Length copied from a replaced Response', () => {
+      const res = response()
+      res.body = new Response('short', { headers: { 'Content-Length': '5' } })
+      assert.strictEqual(5, res.length)
+      res.body = new ReadableStream()
+      assert.strictEqual(undefined, res.header['content-length'])
+    })
+
+    it('should keep an explicit Content-Length when the same stream is set again', () => {
+      const res = response()
+      const stream = new ReadableStream()
+      res.body = stream
+      res.length = 11
+      res.body = stream
+      assert.strictEqual(11, res.length)
+    })
   })
 
   describe('when a Blob is given', () => {
@@ -400,6 +417,26 @@ describe('res.body=', () => {
       assert.strictEqual(5, res.length)
       res.body = new Response('different body')
       assert.strictEqual(undefined, res.header['content-length'])
+    })
+
+    it('should keep the Content-Length of the Response replacing a body', () => {
+      const res = response()
+      res.body = 'hello'
+      res.body = new Response('hello world', { headers: { 'Content-Length': '11' } })
+      assert.strictEqual(11, res.length)
+    })
+  })
+
+  describe('when null replaces a JSON body', () => {
+    it('should remove the stale Content-Length', () => {
+      const res = response()
+      res.type = 'json'
+      res.body = '{"hello":"world"}'
+      assert.strictEqual(17, res.length)
+      res.body = null
+      assert.strictEqual(res.body, 'null')
+      assert.strictEqual(undefined, res.header['content-length'])
+      assert.strictEqual(4, res.length)
     })
   })
 })
