@@ -56,6 +56,12 @@ ctx.response.redirect('back')
 ctx.back()
 ```
 
+### Request origin
+
+In Koa v2, `ctx.origin` returned the request protocol and host. In v3 it reads
+the incoming `Origin` header and returns `null` when the header is absent.
+Use `ctx.URL.origin` when you need the origin of the request URL.
+
 ### QueryString Replacement
 
 Node's querystring module has been replaced with `URLSearchParams`. This should be mostly transparent to users, but might cause subtle differences in query string parsing.
