@@ -301,7 +301,7 @@ If no types are supplied, __all__ acceptable types are returned.
 
 If multiple types are supplied, the best match will be returned. If no matches are found, a `false` is returned, and you should send a `406 "Not Acceptable"` response to the client.
 
-In the case of missing accept headers where any type is acceptable, the first type will be returned. Thus, the order of types you supply is important.
+When `Accept`, `Accept-Charset`, or `Accept-Language` is absent, the corresponding method returns the first candidate you supply. With no `Accept-Encoding` header, Koa accepts only `identity` (no encoding).
 
 ### request.accepts(types)
 
@@ -364,6 +364,12 @@ ctx.acceptsEncodings('gzip', 'deflate', 'identity');
 
 ctx.acceptsEncodings(['gzip', 'deflate', 'identity']);
 // => "gzip"
+
+// No Accept-Encoding header
+ctx.acceptsEncodings('gzip', 'identity');
+// => "identity"
+ctx.acceptsEncodings('gzip');
+// => false
 ```
 
   When no arguments are given all accepted encodings
