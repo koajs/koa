@@ -847,6 +847,39 @@ describe('app.respond', () => {
         .get('/')
         .expect(204)
     })
+
+    it('should report stream errors for HEAD, where the stream is not piped', { timeout: 5000 }, async () => {
+      const app = new Koa()
+      const reported = new Promise(resolve => app.once('error', resolve))
+
+      app.use(ctx => {
+        ctx.body = fs.createReadStream('does not exist')
+      })
+
+      await request(app.callback())
+        .head('/')
+        .expect(200)
+
+      const err = await reported
+      assert.strictEqual(err.code, 'ENOENT')
+    })
+
+    it('should report stream errors when the response is no longer writable', { timeout: 5000 }, async () => {
+      const app = new Koa()
+      const reported = new Promise(resolve => app.once('error', resolve))
+
+      app.use(ctx => {
+        ctx.body = fs.createReadStream('does not exist')
+        ctx.res.end()
+      })
+
+      await request(app.callback())
+        .get('/')
+        .expect(200)
+
+      const err = await reported
+      assert.strictEqual(err.code, 'ENOENT')
+    })
   })
 
   describe('when using pipeline for streams', () => {
