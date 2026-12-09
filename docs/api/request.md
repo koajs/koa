@@ -124,7 +124,8 @@ const ct = ctx.request.type;
 
 ### request.charset
 
-  Get request charset when present, or `undefined`:
+  Get the charset from the request's `Content-Type` header. Returns an empty
+  string if the header is missing, invalid, or has no charset parameter.
 
 ```js
 ctx.request.charset;
