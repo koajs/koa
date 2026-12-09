@@ -51,7 +51,8 @@
 ### request.origin
 
   Get the value of the incoming `Origin` header, or `null` when the header
-  is absent. Use `request.URL.origin` for the origin of the request URL.
+  is absent or empty. An explicit `Origin: null` yields the string `'null'`.
+  Use `request.URL.origin` for the origin of the request URL.
 
 ```js
 // GET http://api.example.com/users with Origin: https://app.example.com

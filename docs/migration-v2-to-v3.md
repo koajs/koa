@@ -59,7 +59,7 @@ ctx.back()
 ### Request origin
 
 In Koa v2, `ctx.origin` returned the request protocol and host. In v3 it reads
-the incoming `Origin` header and returns `null` when the header is absent.
+the incoming `Origin` header and returns `null` when the header is absent or empty.
 Use `ctx.URL.origin` when you need the origin of the request URL.
 
 ### QueryString Replacement
