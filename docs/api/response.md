@@ -174,9 +174,10 @@ app.use(async (ctx, next) => {
 
   The Content-Type is defaulted to application/octet-stream.
 
-  Whenever a stream is set as the response body, `.onerror` is automatically added as a listener to the `error` event to catch any errors.
+  Koa pipes a stream body to the response with `stream.pipeline()`, and from then on it reports the stream's errors through `ctx.onerror`.
+  Koa does not listen for errors before it pipes the stream. If your middleware does more asynchronous work after setting a stream body, attach your own `error` listener, because an `error` event with no listener crashes the process.
   In addition, whenever the request is closed (even prematurely), the stream is destroyed.
-  If you do not want these two features, do not set the stream as the body directly.
+  If you do not want the stream destroyed, do not set the stream as the body directly.
   For example, you may not want this when setting the body as an HTTP stream in a proxy as it would destroy the underlying connection.
 
   See: https://github.com/koajs/koa/pull/612 for more information.
