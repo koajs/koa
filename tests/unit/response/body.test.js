@@ -333,6 +333,13 @@ describe('res.body=', () => {
       assert.strictEqual(undefined, res.header['content-length'])
     })
 
+    it('should keep an explicit Content-Length set before the body', () => {
+      const res = response()
+      res.length = 11
+      res.body = new ReadableStream()
+      assert.strictEqual(11, res.length)
+    })
+
     it('should keep an explicit Content-Length when the same stream is set again', () => {
       const res = response()
       const stream = new ReadableStream()

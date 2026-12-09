@@ -111,9 +111,10 @@ ctx.response.status = 204;
 
 ### response.length=
 
-  Set response Content-Length to the given value. Assigning a different
-  `response.body` drops this value, so set the length after the final body
-  assignment.
+  Set response Content-Length to the given value. Replacing an existing
+  `response.body` with a different value drops this length, so set it after
+  the final body assignment. A length set before the first body assignment
+  is kept.
 
 ### response.length
 
