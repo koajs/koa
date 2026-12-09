@@ -343,6 +343,14 @@ describe('res.body=', () => {
       ])
     })
 
+    it('should fall back to the joined Set-Cookie value without getSetCookie', () => {
+      const res = response()
+      const body = new Response(null, { status: 200, headers: { 'Set-Cookie': 'a=1; Path=/' } })
+      Object.defineProperty(body.headers, 'getSetCookie', { value: undefined })
+      res.body = body
+      assert.strictEqual(res.header['set-cookie'], 'a=1; Path=/')
+    })
+
     it('should redirect', () => {
       const res = response()
       res.body = Response.redirect('https://www.example.com/', 301)
