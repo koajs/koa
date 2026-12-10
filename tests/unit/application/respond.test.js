@@ -4,6 +4,11 @@ const { describe, it } = require('node:test')
 const request = require('supertest')
 const statuses = require('statuses')
 const assert = require('node:assert/strict')
+const { once } = require('node:events')
+const http2 = require('node:http2')
+const net = require('node:net')
+const { Readable } = require('node:stream')
+const { text } = require('node:stream/consumers')
 const Koa = require('../../..')
 const fs = require('fs')
 
@@ -1190,6 +1195,152 @@ describe('app.respond', () => {
         .expect({})
 
       assert.equal(res.headers['content-length'], '0')
+    })
+  })
+
+  describe('when a Trailer is declared', () => {
+    const bodies = [
+      ['a string', 'hello', 'hello'],
+      ['a Buffer', Buffer.from('hello'), Buffer.from('hello')],
+      ['an object', { hello: 'world' }, { hello: 'world' }]
+    ]
+
+    bodies.forEach(([name, body, expected]) => {
+      it(`should send trailers after ${name} body`, async () => {
+        const app = new Koa()
+
+        app.use(ctx => {
+          ctx.set('Trailer', 'Server-Timing')
+          ctx.body = body
+          ctx.res.addTrailers({ 'Server-Timing': 'total;dur=1' })
+        })
+
+        const res = await request(app.callback())
+          .get('/')
+          .expect(200, expected)
+          .expect('Transfer-Encoding', 'chunked')
+
+        assert.strictEqual(res.headers['content-length'], undefined)
+        assert.strictEqual(res.res.trailers['server-timing'], 'total;dur=1')
+      })
+    })
+
+    it('should send trailers added when a stream body ends', async () => {
+      const app = new Koa()
+
+      app.use(ctx => {
+        const stream = Readable.from(['hel', 'lo'])
+        stream.once('end', () => {
+          ctx.res.addTrailers({ 'Server-Timing': 'total;dur=1' })
+        })
+        ctx.set('Trailer', 'Server-Timing')
+        ctx.body = stream
+      })
+
+      const res = await request(app.callback())
+        .get('/')
+        .expect(200, Buffer.from('hello'))
+
+      assert.strictEqual(res.res.trailers['server-timing'], 'total;dur=1')
+    })
+
+    it('should drop the Trailer header on HEAD', async () => {
+      const app = new Koa()
+
+      app.use(ctx => {
+        ctx.set('Trailer', 'Server-Timing')
+        ctx.body = 'hello'
+      })
+
+      const res = await request(app.callback())
+        .head('/')
+        .expect(200)
+        .expect('Content-Length', '5')
+
+      assert.strictEqual(res.headers.trailer, undefined)
+    })
+
+    const emptyStatuses = [204, 304]
+
+    emptyStatuses.forEach(status => {
+      it(`should drop the Trailer header on a ${status} response`, async () => {
+        const app = new Koa()
+
+        app.use(ctx => {
+          ctx.set('Trailer', 'Server-Timing')
+          ctx.status = status
+        })
+
+        const res = await request(app.callback())
+          .get('/')
+          .expect(status)
+
+        assert.strictEqual(res.headers.trailer, undefined)
+      })
+    })
+
+    function getOverHttp10 (app) {
+      const server = app.listen()
+      const socket = net.connect(server.address().port)
+      socket.write('GET / HTTP/1.0\r\nHost: localhost\r\n\r\n')
+      return text(socket).finally(() => server.close())
+    }
+
+    it('should answer HTTP/1.0 as if no Trailer was declared', async () => {
+      const app = new Koa()
+
+      app.use(ctx => {
+        ctx.set('Trailer', 'Server-Timing')
+        ctx.body = 'hello'
+        ctx.res.addTrailers({ 'Server-Timing': 'total;dur=1' })
+      })
+
+      const [head, body] = (await getOverHttp10(app)).split('\r\n\r\n')
+      assert.match(head, /^HTTP\/1\.1 200 OK\r\n/)
+      assert.match(head, /^content-length: 5$/im)
+      assert.doesNotMatch(head, /^trailer:/im)
+      assert.strictEqual(body, 'hello')
+    })
+
+    it('should answer HTTP/1.0 with a stream body without throwing', async () => {
+      const app = new Koa()
+
+      app.use(ctx => {
+        const stream = Readable.from(['hel', 'lo'])
+        stream.once('end', () => {
+          ctx.res.addTrailers({ 'Server-Timing': 'total;dur=1' })
+        })
+        ctx.set('Trailer', 'Server-Timing')
+        ctx.body = stream
+      })
+
+      const [head, body] = (await getOverHttp10(app)).split('\r\n\r\n')
+      assert.match(head, /^HTTP\/1\.1 200 OK\r\n/)
+      assert.doesNotMatch(head, /^trailer:/im)
+      assert.strictEqual(body, 'hello')
+    })
+
+    it('should keep Content-Length on HEAD over HTTP/2', async () => {
+      const app = new Koa()
+
+      app.use(ctx => {
+        ctx.set('Trailer', 'Server-Timing')
+        ctx.body = 'hello'
+      })
+
+      const server = http2.createServer(app.callback()).listen()
+      await once(server, 'listening')
+      const client = http2.connect(`http://localhost:${server.address().port}`)
+      const req = client.request({ ':method': 'HEAD' })
+      const [headers] = await once(req, 'response')
+      req.resume()
+      await once(req, 'end')
+      client.close()
+      server.close()
+
+      assert.strictEqual(headers[':status'], 200)
+      assert.strictEqual(headers['content-length'], '5')
+      assert.strictEqual(headers.trailer, undefined)
     })
   })
 })

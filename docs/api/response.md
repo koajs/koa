@@ -111,7 +111,8 @@ ctx.response.status = 204;
 
 ### response.length=
 
-  Set response Content-Length to the given value.
+  Set response Content-Length to the given value. This has no effect while the
+  response declares a `Transfer-Encoding` or `Trailer` header.
 
 ### response.length
 
@@ -223,6 +224,7 @@ ctx.set('Cache-Control', 'no-cache');
   Header names are case-insensitive. `Content-Type` and `Content-Length` arrays
   are unwrapped if they contain exactly one value; other lengths throw an assertion
   error. After headers are sent, calls are ignored without validation.
+  Setting `Transfer-Encoding` or `Trailer` also removes `Content-Length`.
 
 ### response.append(field, value)
   Append additional header `field` with value `val`.
@@ -370,3 +372,32 @@ ctx.response.etag = crypto.createHash('md5').update(ctx.body).digest('hex');
 ### response.writable
 
   A boolean that indicates whether the response is still writable. 
+
+## Trailers
+
+  Trailer fields are sent after the body. Declare them with the `Trailer`
+  header, then add them with
+  [`ctx.res.addTrailers()`](https://nodejs.org/api/http.html#responseaddtrailersheaders)
+  before the response ends. For a stream body, add them in the stream's `end`
+  handler when their values depend on the whole body:
+
+```js
+app.use(ctx => {
+  const start = performance.now();
+  const stream = fs.createReadStream('report.csv');
+  stream.once('end', () => {
+    const dur = (performance.now() - start).toFixed(1);
+    ctx.res.addTrailers({ 'Server-Timing': `total;dur=${dur}` });
+  });
+  ctx.set('Trailer', 'Server-Timing');
+  ctx.body = stream;
+});
+```
+
+  This works with any body type. Koa leaves `Content-Length` out of a response
+  that declares `Trailer`, so that Node can send the body chunked.
+
+  Node only sends trailers after a chunked body. HEAD responses, statuses
+  without a body such as 204 and 304, and responses to HTTP/1.0 requests can't
+  have one. Koa removes the `Trailer` header from those responses and sends
+  them as if it was never set.
