@@ -197,10 +197,19 @@ app.use(async ctx => {
 
 ### response.get(field)
 
-  Get a response header field value with case-insensitive `field`.
+  Get a response header field value with case-insensitive `field`. Returns
+  `undefined` when the header is absent. Values are returned as stored by Node,
+  which can include numbers and arrays. Use `response.has(field)` to check
+  whether an outgoing header is set.
+
+  The `ctx.get(field)` shortcut reads incoming request headers and returns an
+  empty string for a missing field.
 
 ```js
-const etag = ctx.response.get('ETag');
+ctx.set('X-Count', 0);
+ctx.response.get('x-count'); // => 0
+ctx.response.get('X-Unset'); // => undefined
+ctx.get('X-Unset');          // => ''
 ```
 
 ### response.has(field)
