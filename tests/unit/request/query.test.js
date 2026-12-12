@@ -79,6 +79,13 @@ describe('ctx.query=', () => {
     assert.strictEqual(ctx.search, '?page=2&color=blue')
   })
 
+  it('should keep BigInt values', () => {
+    const ctx = context({ url: '/store/shoes' })
+    ctx.query = { id: 9007199254740993n }
+    assert.strictEqual(ctx.url, '/store/shoes?id=9007199254740993')
+    assert.strictEqual(ctx.query.id, '9007199254740993')
+  })
+
   it('should change .url but not .originalUrl', () => {
     const ctx = context({ url: '/store/shoes' })
     ctx.query = { page: 2 }
