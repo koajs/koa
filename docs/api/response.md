@@ -332,6 +332,18 @@ ctx.body = 'Redirecting to shopping cart';
   to prompt for download. Optionally specify the `filename` of the
   download and some [options](https://github.com/jshttp/content-disposition#options).
 
+  Koa uses the filename's extension to infer `Content-Type` when that header
+  is unset. To use a specific type, set it before calling `attachment()`.
+
+```js
+ctx.attachment('report.json');
+ctx.type; // => 'application/json'
+
+ctx.type = 'application/octet-stream';
+ctx.attachment('report.json');
+ctx.type; // => 'application/octet-stream'
+```
+
 ### response.headerSent
 
   Check if a response header has already been sent. Useful for seeing
