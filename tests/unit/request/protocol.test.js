@@ -52,6 +52,27 @@ describe('req.protocol', () => {
           assert.strictEqual(req.protocol, 'http')
         })
       })
+
+      it('should ignore empty list elements', () => {
+        const req = request()
+        req.app.proxy = true
+        req.req.socket = {}
+        req.header['x-forwarded-proto'] = ', https'
+        assert.strictEqual(req.protocol, 'https')
+        assert.strictEqual(req.secure, true)
+      })
+
+      const invalidProtocols = ['https;', 'ws', 'evil, https', ',']
+      invalidProtocols.forEach(proto => {
+        it(`should return "http" for "${proto}"`, () => {
+          const req = request()
+          req.app.proxy = true
+          req.req.socket = {}
+          req.header['x-forwarded-proto'] = proto
+          assert.strictEqual(req.protocol, 'http')
+          assert.strictEqual(req.secure, false)
+        })
+      })
     })
 
     describe('and proxy is not trusted', () => {
