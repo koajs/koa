@@ -158,6 +158,29 @@ https.createServer(app.callback()).listen(3001);
   You may also use this callback function to mount your Koa app in a
   Connect/Express app.
 
+  To handle `Expect: 100-continue`, use a Node HTTP server and pass the
+  request to the Koa callback from the server's `checkContinue` listener.
+
+```js
+const http = require('node:http');
+const Koa = require('koa');
+const app = new Koa();
+
+app.use(async (ctx) => {
+  let bytes = 0;
+  for await (const chunk of ctx.req) bytes += chunk.length;
+  ctx.body = { bytes };
+});
+
+const handleRequest = app.callback();
+const server = http.createServer(handleRequest);
+server.on('checkContinue', (req, res) => {
+  res.writeContinue();
+  handleRequest(req, res);
+});
+server.listen(3000);
+```
+
 ## app.use(function)
 
   Add the given middleware function to this application.
