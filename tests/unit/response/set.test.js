@@ -49,6 +49,19 @@ describe('ctx.set(object)', () => {
     })
   })
 
+  const trailerHeaders = [
+    { 'Content-Length': '5', Trailer: 'Server-Timing' },
+    { Trailer: 'Server-Timing', 'Content-Length': '5' }
+  ]
+  trailerHeaders.forEach((headers, index) => {
+    it(`removes the length when a Trailer is declared in header order ${index}`, () => {
+      const ctx = context()
+      ctx.set(headers)
+      assert.strictEqual(ctx.response.has('Content-Length'), false)
+      assert.strictEqual(ctx.response.get('Trailer'), 'Server-Timing')
+    })
+  })
+
   it('should set multiple fields', () => {
     const ctx = context()
 
