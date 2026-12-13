@@ -11,13 +11,15 @@ describe('res.message', () => {
     assert.strictEqual(res.message, 'OK')
   })
 
-  it('looks up the HTTP/2 status without reading the native status message', () => {
+  it('uses the HTTP/2 status code without reading or writing the native status message', () => {
     const res = response({ httpVersionMajor: 2 })
     res.status = 201
     Object.defineProperty(res.res, 'statusMessage', {
-      get: () => assert.fail('HTTP/2 responses do not have a status message')
+      get: () => assert.fail('unexpected HTTP/2 status message read'),
+      set: () => assert.fail('unexpected HTTP/2 status message write')
     })
 
+    res.message = 'Item saved'
     assert.strictEqual(res.message, 'Created')
     assert.strictEqual(res.toJSON().message, 'Created')
   })
