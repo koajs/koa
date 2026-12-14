@@ -2,6 +2,9 @@
 
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
+const { once } = require('node:events')
+const http = require('node:http')
+const http2 = require('node:http2')
 const { inspect } = require('node:util')
 const request = require('supertest')
 const Koa = require('../../..')
@@ -354,6 +357,108 @@ describe('ctx.onerror(err)', () => {
         .get('/')
         .expect(500)
         .expect('Internal Server Error')
+    })
+  })
+
+  describe('when HEAD request throws', () => {
+    it('should respond without writing a body on HTTP/2', async t => {
+      const app = new Koa()
+      const appErrors = []
+      const streamErrors = []
+
+      app.on('error', err => appErrors.push(err))
+      app.use(ctx => {
+        ctx.throw(404, 'missing')
+      })
+
+      const server = http2.createServer(app.callback())
+      server.on('session', session => {
+        session.on('stream', stream => {
+          stream.on('error', err => streamErrors.push(err))
+        })
+      })
+      server.listen(0)
+      await once(server, 'listening')
+      const client = http2.connect(`http://127.0.0.1:${server.address().port}`)
+      t.after(async () => {
+        client.destroy()
+        server.close()
+        await once(server, 'close')
+      })
+
+      const res = await new Promise((resolve, reject) => {
+        const req = client.request({ ':method': 'HEAD', ':path': '/' })
+        const timer = setTimeout(() => {
+          req.destroy()
+          reject(new Error('HTTP/2 HEAD error request timed out'))
+        }, 1500)
+        let headers
+        let body = ''
+        req.setEncoding('utf8')
+        req.on('response', h => { headers = h })
+        req.on('data', chunk => { body += chunk })
+        req.on('end', () => {
+          clearTimeout(timer)
+          resolve({ headers, body })
+        })
+        req.on('error', err => {
+          clearTimeout(timer)
+          reject(err)
+        })
+        req.end()
+      })
+
+      assert.strictEqual(res.headers[':status'], 404)
+      assert.strictEqual(res.headers['content-type'], 'text/plain; charset=utf-8')
+      assert.strictEqual(res.headers['content-length'], '7')
+      assert.strictEqual(res.body, '')
+      assert.strictEqual(appErrors.length, 1)
+      assert.strictEqual(appErrors[0].headerSent, undefined)
+      assert.deepStrictEqual(streamErrors, [])
+    })
+
+    it('should not write a body on HTTP/1.1 when rejectNonStandardBodyWrites is enabled', async t => {
+      const app = new Koa()
+      app.on('error', () => {})
+      app.use(ctx => {
+        ctx.throw(404, 'missing')
+      })
+
+      const server = http.createServer({ rejectNonStandardBodyWrites: true }, app.callback())
+      server.listen(0)
+      await once(server, 'listening')
+      t.after(async () => {
+        server.close()
+        await once(server, 'close')
+      })
+
+      const res = await new Promise((resolve, reject) => {
+        const req = http.request({
+          hostname: '127.0.0.1',
+          port: server.address().port,
+          method: 'HEAD',
+          path: '/'
+        }, response => {
+          let body = ''
+          response.setEncoding('utf8')
+          response.on('data', chunk => { body += chunk })
+          response.on('end', () => resolve({
+            statusCode: response.statusCode,
+            headers: response.headers,
+            body
+          }))
+        })
+        req.setTimeout(1500, () => {
+          req.destroy(new Error('HTTP/1.1 HEAD error request timed out'))
+        })
+        req.on('error', reject)
+        req.end()
+      })
+
+      assert.strictEqual(res.statusCode, 404)
+      assert.strictEqual(res.headers['content-type'], 'text/plain; charset=utf-8')
+      assert.strictEqual(res.headers['content-length'], '7')
+      assert.strictEqual(res.body, '')
     })
   })
 })
