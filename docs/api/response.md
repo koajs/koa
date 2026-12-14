@@ -226,6 +226,10 @@ ctx.set('Cache-Control', 'no-cache');
   one value. Empty arrays and arrays with multiple values throw an assertion
   error. After headers are sent, calls are ignored without validation.
 
+  Use `ctx.remove()` to clear a header and `ctx.set()` to replace its value.
+  For example, `ctx.remove('Location')` clears the redirect destination and
+  `ctx.set('Location', '/next')` replaces it without appending a second value.
+
 ### response.append(field, value)
   Append additional header `field` with value `val`.
 
