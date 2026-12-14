@@ -4,6 +4,23 @@ const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const context = require('../../utils/context')
 
+for (const [name, value] of [
+  ['Location', '/items/a,b'],
+  ['ETag', '"a,b"'],
+  ['Last-Modified', 'Wed, 21 Oct 2015 07:28:00 GMT']
+]) {
+  it(`accepts exactly one ${name} value and preserves embedded commas`, () => {
+    const ctx = context()
+    assert.throws(() => ctx.set(name.toLowerCase(), []), /must contain exactly one value/)
+    assert.throws(() => ctx.set({ 'X-Test': 'before', [name]: [value, value] }), /must contain exactly one value/)
+    assert.strictEqual(ctx.response.has('X-Test'), false)
+
+    ctx.set(name, [value])
+    assert.throws(() => ctx.append(name, value), /must contain exactly one value/)
+    assert.strictEqual(ctx.response.get(name), value)
+  })
+}
+
 describe('ctx.set(name, val)', () => {
   it('should set a field value', () => {
     const ctx = context()

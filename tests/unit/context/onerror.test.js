@@ -59,6 +59,9 @@ describe('ctx.onerror(err)', () => {
         headers: {
           'Content-Length': ['1', '2'],
           'cOnTeNt-TyPe': ['text/plain', 'application/json'],
+          lOcAtIoN: ['/first', '/second'],
+          'Last-Modified': [],
+          ETag: ['"a,b"'],
           'Set-Cookie': ['first=1', 'second=2'],
           'X-New-Header': 'Value'
         }
@@ -71,8 +74,11 @@ describe('ctx.onerror(err)', () => {
       .expect(418, 'boom')
       .expect('Content-Type', 'text/plain; charset=utf-8')
       .expect('Content-Length', '4')
+      .expect('ETag', '"a,b"')
       .expect('X-New-Header', 'Value')
 
+    assert.strictEqual(res.headers.location, undefined)
+    assert.strictEqual(res.headers['last-modified'], undefined)
     assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'vary'), false)
     assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'x-csrf-token'), false)
     assert.deepStrictEqual(res.headers['set-cookie'], ['first=1', 'second=2'])

@@ -27,9 +27,10 @@
   or by default 500. If `err.expose` is true, then `err.message`
   will be the reply. Otherwise, a message generated from the
   error code will be used (e.g. for the code 500 the message
-  "Internal Server Error" will be used). All headers will be
-  cleared from the request, but any headers in `err.headers`
-  will then be set. You can use a `try-catch`, as specified
+  "Internal Server Error" will be used). Koa clears the response headers
+  and applies `err.headers`. It generates its own `Content-Type` and
+  `Content-Length` and skips `Location`, `ETag` and `Last-Modified` arrays
+  with zero or multiple values. You can use a `try-catch`, as specified
   above, to add a header to this list.
 
   Here is an example of creating your own error handler:

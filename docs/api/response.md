@@ -221,8 +221,9 @@ const rateLimited = ctx.response.has('X-RateLimit-Limit');
 ctx.set('Cache-Control', 'no-cache');
 ```
 
-  Header names are case-insensitive. `Content-Type` and `Content-Length` arrays
-  are unwrapped if they contain exactly one value; other lengths throw an assertion
+  Header names are case-insensitive. For `Content-Type`, `Content-Length`,
+  `Location`, `ETag` and `Last-Modified`, Koa unwraps arrays containing exactly
+  one value. Empty arrays and arrays with multiple values throw an assertion
   error. After headers are sent, calls are ignored without validation.
 
 ### response.append(field, value)
