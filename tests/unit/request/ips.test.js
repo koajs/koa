@@ -22,6 +22,14 @@ describe('req.ips', () => {
         req.header['x-forwarded-for'] = '127.0.0.1,127.0.0.2'
         assert.deepStrictEqual(req.ips, ['127.0.0.1', '127.0.0.2'])
       })
+
+      it('should ignore empty list elements', () => {
+        const req = request()
+        req.app.proxy = true
+        req.header['x-forwarded-for'] = ', 127.0.0.1,, 127.0.0.2 ,'
+        assert.deepStrictEqual(req.ips, ['127.0.0.1', '127.0.0.2'])
+        assert.strictEqual(req.ip, '127.0.0.1')
+      })
     })
   })
 
@@ -65,6 +73,14 @@ describe('req.ips', () => {
         req.app.maxIpsCount = 1
         req.header['x-forwarded-for'] = '127.0.0.1,127.0.0.2'
         assert.deepStrictEqual(req.ips, ['127.0.0.2'])
+      })
+
+      it('should not count empty list elements', () => {
+        const req = request()
+        req.app.proxy = true
+        req.app.maxIpsCount = 2
+        req.header['x-forwarded-for'] = '127.0.0.1,127.0.0.2, ,'
+        assert.deepStrictEqual(req.ips, ['127.0.0.1', '127.0.0.2'])
       })
     })
   })
