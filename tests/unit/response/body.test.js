@@ -379,6 +379,26 @@ describe('res.body=', () => {
       assert.strictEqual(res.header['set-cookie'], 'a=1; Path=/')
     })
 
+    it('should not copy hop-by-hop headers', () => {
+      const res = response()
+      res.body = new Response('ok', {
+        headers: {
+          Connection: 'keep-alive, X-Hop',
+          'Keep-Alive': 'timeout=5',
+          'Proxy-Connection': 'keep-alive',
+          TE: 'trailers',
+          'Transfer-Encoding': 'chunked',
+          Upgrade: 'h2c',
+          'X-Hop': 'connection-specific',
+          'X-Foo': 'bar'
+        }
+      })
+      for (const name of ['connection', 'keep-alive', 'proxy-connection', 'te', 'transfer-encoding', 'upgrade', 'x-hop']) {
+        assert.strictEqual(res.header[name], undefined, name)
+      }
+      assert.strictEqual(res.header['x-foo'], 'bar')
+    })
+
     it('should redirect', () => {
       const res = response()
       res.body = Response.redirect('https://www.example.com/', 301)
