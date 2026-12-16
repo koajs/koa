@@ -759,11 +759,17 @@ describe('app.respond', () => {
         const rawRequest = async request => {
           const socket = net.connect(server.address().port, '127.0.0.1')
           socket.write(request)
-          socket.setTimeout(3000, () => socket.destroy())
+          let timedOut = false
+          socket.setTimeout(3000, () => {
+            timedOut = true
+            socket.destroy()
+          })
           let raw = ''
           socket.setEncoding('latin1')
           socket.on('data', chunk => { raw += chunk })
           await once(socket, 'close')
+          // The server must close the connection itself.
+          assert.strictEqual(timedOut, false, 'connection was left open')
           return raw.split('\r\n\r\n')
         }
 
