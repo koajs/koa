@@ -107,3 +107,12 @@ describe('res.length', () => {
     })
   })
 })
+
+describe('res.length=', () => {
+  it('should not set Content-Length while a Trailer is declared', () => {
+    const res = response()
+    res.set('Trailer', 'Server-Timing')
+    res.length = 5
+    assert.strictEqual(res.has('Content-Length'), false)
+  })
+})
