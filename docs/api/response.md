@@ -108,6 +108,7 @@ ctx.response.status = 204;
 ### response.message=
 
   Set response status message to the given value.
+  Koa ignores this assignment on HTTP/2 because the protocol has no status message.
 
 ### response.length=
 
