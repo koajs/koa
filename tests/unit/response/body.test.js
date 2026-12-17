@@ -149,6 +149,34 @@ describe('res.body=', () => {
       assert.strictEqual(stream.destroyed, true)
     })
 
+    it('should cleanup a JSON stream when replaced by null', () => {
+      const res = response()
+      const stream = new Stream.PassThrough()
+
+      res.type = 'json'
+      res.body = stream
+      res.body = null
+
+      assert.strictEqual(res.body, 'null')
+      assert.strictEqual(res.status, 200)
+      assert.strictEqual(res.type, 'application/json')
+      assert.strictEqual(stream.destroyed, true)
+    })
+
+    it('should cleanup a JSON stream when replaced by undefined', () => {
+      const res = response()
+      const stream = new Stream.PassThrough()
+
+      res.type = 'json'
+      res.body = stream
+      res.body = undefined
+
+      assert.strictEqual(res.body, 'null')
+      assert.strictEqual(res.status, 200)
+      assert.strictEqual(res.type, 'application/json')
+      assert.strictEqual(stream.destroyed, true)
+    })
+
     it('should not throw unhandled errors when replacing failing stream', async () => {
       const res = response()
 
@@ -329,6 +357,26 @@ describe('res.body=', () => {
       res.body = new Response(null, { status: 200, headers: { 'x-fizz': 'buzz', 'x-foo': 'bar' } })
       assert.strictEqual('buzz', res.header['x-fizz'])
       assert.strictEqual('bar', res.header['x-foo'])
+    })
+
+    it('should keep each Set-Cookie header separate', () => {
+      const res = response()
+      const headers = new Headers()
+      headers.append('Set-Cookie', 'a=1; Path=/; Expires=Wed, 21 Oct 2015 07:28:00 GMT')
+      headers.append('Set-Cookie', 'b=2; Path=/')
+      res.body = new Response(null, { status: 200, headers })
+      assert.deepStrictEqual(res.header['set-cookie'], [
+        'a=1; Path=/; Expires=Wed, 21 Oct 2015 07:28:00 GMT',
+        'b=2; Path=/'
+      ])
+    })
+
+    it('should fall back to the joined Set-Cookie value without getSetCookie', () => {
+      const res = response()
+      const body = new Response(null, { status: 200, headers: { 'Set-Cookie': 'a=1; Path=/' } })
+      Object.defineProperty(body.headers, 'getSetCookie', { value: undefined })
+      res.body = body
+      assert.strictEqual(res.header['set-cookie'], 'a=1; Path=/')
     })
 
     it('should redirect', () => {

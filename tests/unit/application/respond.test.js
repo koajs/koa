@@ -1,6 +1,9 @@
 'use strict'
 
 const { describe, it } = require('node:test')
+const { EventEmitter } = require('node:events')
+const { ServerResponse } = require('node:http')
+const { setImmediate: nextTurn } = require('node:timers/promises')
 const request = require('supertest')
 const statuses = require('statuses')
 const assert = require('node:assert/strict')
@@ -112,6 +115,67 @@ describe('app.respond', () => {
 
       assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'Content-Type'), false)
     })
+  })
+
+  function testUnusedBody (type, createBody) {
+    for (const [method, status] of [['head', 200], ['get', 204], ['get', 205], ['get', 304]]) {
+      it(`cancels an unused ${type} body on ${method.toUpperCase()} ${status}`, async t => {
+        const app = new Koa()
+        const cancel = t.mock.fn()
+        app.use(ctx => {
+          ctx.body = createBody(new ReadableStream({ cancel }))
+          ctx.status = status
+        })
+
+        await request(app.callback())[method]('/').expect(status)
+        assert.strictEqual(cancel.mock.callCount(), 1)
+      })
+    }
+  }
+
+  testUnusedBody('ReadableStream', stream => stream)
+  testUnusedBody('Response', stream => new Response(stream))
+
+  it('cancels an unused HTTP/2 HEAD body after middleware finishes', async () => {
+    const app = new Koa()
+    const events = []
+    const stream = new ReadableStream({ cancel () { events.push('cancel') } })
+    app.use(async ctx => {
+      ctx.body = new Response(stream)
+      await nextTurn()
+      events.push('middleware finished')
+    })
+
+    await request(app.callback(), { http2: true }).head('/').expect(200)
+    assert.deepStrictEqual(events, ['middleware finished', 'cancel'])
+  })
+
+  it('reports a cancellation error without changing the HEAD response', async t => {
+    const app = new Koa()
+    const failure = new Error('cancel failed')
+    const onError = t.mock.fn()
+    app.on('error', onError)
+    app.use(ctx => {
+      ctx.body = new ReadableStream({ cancel () { throw failure } })
+    })
+
+    await request(app.callback()).head('/').expect(200)
+    assert.strictEqual(onError.mock.callCount(), 1)
+    assert.strictEqual(onError.mock.calls[0].arguments[0], failure)
+  })
+
+  it('cancels an unused body before a queued response gets its socket', async t => {
+    const app = new Koa()
+    const cancel = t.mock.fn()
+    const socket = new EventEmitter()
+    const req = { method: 'HEAD', socket }
+    const res = new ServerResponse(req)
+    app.use(ctx => { ctx.body = new ReadableStream({ cancel }) })
+
+    await app.callback()(req, res)
+    assert.strictEqual(res.writableFinished, false)
+    assert.strictEqual(cancel.mock.callCount(), 1)
+    assert.strictEqual(socket.listenerCount('close'), 0)
   })
 
   describe('when HEAD is used', () => {

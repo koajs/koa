@@ -5,6 +5,12 @@ const assert = require('node:assert/strict')
 const context = require('../../utils/context')
 
 describe('ctx.append(name, val)', () => {
+  it('should keep a first scalar value as a scalar', () => {
+    const ctx = context()
+    ctx.append('X-Offsets', '10')
+    assert.strictEqual(ctx.response.get('X-Offsets'), '10')
+  })
+
   it('should append multiple headers', () => {
     const ctx = context()
     ctx.append('x-foo', 'bar1')
@@ -18,6 +24,29 @@ describe('ctx.append(name, val)', () => {
     ctx.append('Set-Cookie', ['foo=bar', 'fizz=buzz'])
     ctx.append('Set-Cookie', 'hi=again')
     assert.deepStrictEqual(ctx.response.header['set-cookie'], ['foo=bar', 'fizz=buzz', 'hi=again'])
+  })
+
+  it('should preserve an existing numeric zero', () => {
+    const ctx = context()
+    ctx.set('X-Offsets', 0)
+    ctx.append('X-Offsets', '10')
+    assert.deepStrictEqual(ctx.response.get('X-Offsets'), [0, '10'])
+  })
+
+  it('should append arrays in order without changing the previous array', () => {
+    const ctx = context()
+    const previous = ['0', '10']
+    ctx.set('X-Offsets', previous)
+    ctx.append('X-Offsets', ['20', '30'])
+    assert.deepStrictEqual(ctx.response.get('X-Offsets'), ['0', '10', '20', '30'])
+    assert.deepStrictEqual(previous, ['0', '10'])
+  })
+
+  it('should replace an existing empty string', () => {
+    const ctx = context()
+    ctx.set('X-Offsets', '')
+    ctx.append('X-Offsets', '10')
+    assert.strictEqual(ctx.response.get('X-Offsets'), '10')
   })
 
   it('should get reset by res.set(field, val)', () => {

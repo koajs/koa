@@ -50,11 +50,14 @@
 
 ### request.origin
 
-  Get origin of URL, include `protocol` and `host`.
+  Get the value of the incoming `Origin` header, or `null` when the header
+  is absent or empty. An explicit `Origin: null` yields the string `'null'`.
+  Use `request.URL.origin` for the origin of the request URL.
 
 ```js
-ctx.request.origin
-// => http://example.com
+// GET http://api.example.com/users with Origin: https://app.example.com
+ctx.request.origin;     // => 'https://app.example.com'
+ctx.request.URL.origin; // => 'http://api.example.com'
 ```
 
 ### request.href
@@ -124,7 +127,8 @@ const ct = ctx.request.type;
 
 ### request.charset
 
-  Get request charset when present, or `undefined`:
+  Get the charset from the request's `Content-Type` header. Returns an empty
+  string if the header is missing, invalid, or has no charset parameter.
 
 ```js
 ctx.request.charset;

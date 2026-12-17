@@ -6,7 +6,19 @@ const Stream = require('stream')
 const context = require('../../utils/context')
 
 describe('ctx.origin', () => {
-  it('should return the origin of url', () => {
+  it('should return null when the Origin header is absent or empty', () => {
+    for (const origin of [{}, { origin: '' }]) {
+      const ctx = context({ url: '/users', headers: { host: 'api.example.com', ...origin } })
+      assert.strictEqual(ctx.origin, null)
+      assert.strictEqual(ctx.URL.origin, 'http://api.example.com')
+    }
+  })
+
+  it('should preserve the literal null Origin header', () => {
+    assert.strictEqual(context({ headers: { origin: 'null' } }).origin, 'null')
+  })
+
+  it('should return the Origin header', () => {
     const socket = new Stream.Duplex()
     const req = {
       url: '/users/1?next=/dashboard',

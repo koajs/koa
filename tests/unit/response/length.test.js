@@ -7,6 +7,13 @@ const fs = require('fs')
 
 describe('res.length', () => {
   describe('when Content-Length is defined', () => {
+    it('honors an explicit length for a Blob', () => {
+      const res = response()
+      res.body = new Blob(['hello'])
+      res.set('Content-Length', '9')
+      assert.strictEqual(res.length, 9)
+    })
+
     it('honors the length supplied by a Response', () => {
       const res = response()
       res.body = new Response('hello', { headers: { 'Content-Length': '5' } })
@@ -38,6 +45,13 @@ describe('res.length', () => {
     })
 
     describe('and a .body is set', () => {
+      it('should use the Blob size when the header is removed', () => {
+        const res = response()
+        res.body = new Blob(['hello'])
+        res.remove('Content-Length')
+        assert.strictEqual(res.length, 5)
+      })
+
       it('should return a number', () => {
         const res = response()
 
