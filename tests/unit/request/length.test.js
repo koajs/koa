@@ -66,6 +66,12 @@ describe('ctx.length', () => {
     assert.strictEqual(req.length, 10)
   })
 
+  it('should return undefined for non-HTTP whitespace around digits', () => {
+    const req = request()
+    req.header['content-length'] = '\u00a010\u00a0'
+    assert.strictEqual(req.length, undefined)
+  })
+
   it('should return undefined for non-numeric strings', () => {
     const req = request()
     req.header['content-length'] = 'invalid'
