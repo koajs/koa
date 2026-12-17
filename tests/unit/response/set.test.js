@@ -45,6 +45,15 @@ describe('ctx.set(name, val)', () => {
     ctx.set('x-foo', ['foo', 'bar', 123])
     assert.deepStrictEqual(ctx.response.header['x-foo'], ['foo', 'bar', 123])
   })
+
+  it('should reject nested singleton arrays without changing the existing header', () => {
+    const ctx = context()
+    ctx.set('Location', ['/original'])
+    for (const nested of [[[]], [['/a']], [['/a', '/b']]]) {
+      assert.throws(() => ctx.set('Location', nested), /Location must contain exactly one value/)
+    }
+    assert.strictEqual(ctx.response.get('Location'), '/original')
+  })
 })
 
 describe('ctx.set(object)', () => {

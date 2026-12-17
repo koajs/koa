@@ -8,6 +8,21 @@ const Koa = require('../../..')
 const context = require('../../utils/context')
 
 describe('ctx.onerror(err)', () => {
+  it('should ignore a nested Location array and preserve the original error', async () => {
+    const app = new Koa()
+    app.use(ctx => {
+      ctx.throw(418, 'boom', { headers: { Location: [['/a', '/b']], 'X-Test': 'ok' } })
+    })
+
+    const res = await request(app.callback())
+      .get('/')
+      .timeout({ deadline: 1000 })
+      .expect(418, 'boom')
+      .expect('X-Test', 'ok')
+
+    assert.strictEqual(res.headers.location, undefined)
+  })
+
   it('should respond', () => {
     const app = new Koa()
 
