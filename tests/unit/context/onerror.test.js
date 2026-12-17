@@ -8,10 +8,10 @@ const Koa = require('../../..')
 const context = require('../../utils/context')
 
 describe('ctx.onerror(err)', () => {
-  it('should ignore a nested Location array and preserve the original error', async () => {
+  it('should ignore invalid singleton arrays and preserve the original error', async () => {
     const app = new Koa()
     app.use(ctx => {
-      ctx.throw(418, 'boom', { headers: { Location: [['/a', '/b']], 'X-Test': 'ok' } })
+      ctx.throw(418, 'boom', { headers: { Location: [['/a', '/b']], ETag: [undefined], 'X-Test': 'ok' } })
     })
 
     const res = await request(app.callback())
@@ -21,6 +21,7 @@ describe('ctx.onerror(err)', () => {
       .expect('X-Test', 'ok')
 
     assert.strictEqual(res.headers.location, undefined)
+    assert.strictEqual(res.headers.etag, undefined)
   })
 
   it('should respond', () => {

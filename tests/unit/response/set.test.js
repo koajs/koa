@@ -13,6 +13,7 @@ for (const [name, value] of [
     const ctx = context()
     assert.throws(() => ctx.set(name.toLowerCase(), []), /must contain exactly one value/)
     assert.throws(() => ctx.set({ 'X-Test': 'before', [name]: [value, value] }), /must contain exactly one value/)
+    assert.throws(() => ctx.set({ 'X-Test': 'before', [name]: Array(1) }), /must contain exactly one value/)
     assert.strictEqual(ctx.response.has('X-Test'), false)
 
     ctx.set(name, [value])
