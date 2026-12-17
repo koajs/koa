@@ -3,6 +3,7 @@
 const { describe, it } = require('node:test')
 const { EventEmitter } = require('node:events')
 const { ServerResponse } = require('node:http')
+const { setImmediate: nextTurn } = require('node:timers/promises')
 const request = require('supertest')
 const statuses = require('statuses')
 const assert = require('node:assert/strict')
@@ -134,6 +135,20 @@ describe('app.respond', () => {
 
   testUnusedBody('ReadableStream', stream => stream)
   testUnusedBody('Response', stream => new Response(stream))
+
+  it('cancels an unused HTTP/2 HEAD body after middleware finishes', async () => {
+    const app = new Koa()
+    const events = []
+    const stream = new ReadableStream({ cancel () { events.push('cancel') } })
+    app.use(async ctx => {
+      ctx.body = new Response(stream)
+      await nextTurn()
+      events.push('middleware finished')
+    })
+
+    await request(app.callback(), { http2: true }).head('/').expect(200)
+    assert.deepStrictEqual(events, ['middleware finished', 'cancel'])
+  })
 
   it('reports a cancellation error without changing the HEAD response', async t => {
     const app = new Koa()
