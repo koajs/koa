@@ -114,10 +114,13 @@ describe('app.response', () => {
     ['Koa', 'before'],
     ['Koa', 'after'],
     ['Node', 'before'],
-    ['Node', 'after']
+    ['Node', 'after'],
+    ['Koa', 'after', true],
+    ['Node', 'after', true]
   ]
-  trailerCases.forEach(([api, order]) => {
-    it(`sends trailers set by ${api} ${order} a JSON null body`, async () => {
+  trailerCases.forEach(([api, order, flush]) => {
+    const timing = flush ? ' with an early flush' : ''
+    it(`sends trailers set by ${api} ${order} a JSON null body${timing}`, async () => {
       const app = new Koa()
       app.use(ctx => {
         ctx.status = 200
@@ -128,6 +131,7 @@ describe('app.response', () => {
         ctx.body = null
         if (order === 'after') setHeader('Trailer', 'Server-Timing')
         ctx.res.addTrailers({ 'Server-Timing': 'total;dur=1' })
+        if (flush) ctx.flushHeaders()
       })
 
       const res = await request(app.callback()).get('/').expect(200, 'null')
@@ -149,6 +153,19 @@ describe('app.response', () => {
     const res = await request(app.callback()).get('/').expect(404, 'null')
     assert.strictEqual(res.headers['content-length'], undefined)
     assert.strictEqual(res.headers['transfer-encoding'], 'chunked')
+  })
+
+  it('keeps the JSON null length and omits trailers on HEAD', async () => {
+    const app = new Koa()
+    app.use(ctx => {
+      ctx.type = 'json'
+      ctx.length = 12
+      ctx.body = null
+      ctx.set('Trailer', 'Server-Timing')
+    })
+
+    const res = await request(app.callback()).head('/').expect(404).expect('Content-Length', '4')
+    assert.strictEqual(res.headers.trailer, undefined)
   })
 
   it('should not assign multiple content-type for response header', () => {
