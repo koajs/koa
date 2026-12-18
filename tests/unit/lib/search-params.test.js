@@ -25,6 +25,16 @@ describe('search-params', () => {
       assert.strictEqual(sp.stringify({ a: [true, false, 0, '', true] }), 'a=true&a=false&a=0&a=&a=true')
     })
 
+    it('Should preserve numeric values in arrays without losing BigInt precision', () => {
+      const values = [0, -0, 1.5, 0n, -1n, 9007199254740993n]
+      assert.strictEqual(sp.stringify({ a: values }), 'a=0&a=0&a=1.5&a=0&a=-1&a=9007199254740993')
+    })
+
+    it('Should omit parameters with empty arrays', () => {
+      assert.strictEqual(sp.stringify({ a: [] }), '')
+      assert.strictEqual(sp.stringify({ a: [], b: 'b', c: [] }), 'b=b')
+    })
+
     it('Should stringify an object with an array with a single value', () => {
       assert.deepStrictEqual(sp.stringify({ a: [1] }), 'a=1')
     })
@@ -35,6 +45,45 @@ describe('search-params', () => {
 
     it('Should not stringify an object with a nested object', () => {
       assert.deepStrictEqual(sp.stringify({ a: { b: 1 } }), 'a=')
+    })
+
+    it('Should serialize unsupported values without invoking object coercion', () => {
+      const object = {
+        toString () {
+          throw new Error('Unexpected query value coercion')
+        }
+      }
+      const symbol = Symbol('value')
+      const obj = { a: null, b: undefined, c: symbol, d: object }
+      const values = [null, undefined, symbol, object]
+      assert.strictEqual(sp.stringify(obj), 'a=&b=&c=&d=')
+      assert.strictEqual(sp.stringify({ a: values }), 'a=&a=&a=&a=')
+    })
+
+    it('Should preserve empty slots in sparse arrays as empty values', () => {
+      const values = new Array(3)
+      values[1] = 1
+      assert.strictEqual(sp.stringify({ a: values }), 'a=&a=1&a=')
+    })
+
+    it('Should evaluate getters before serializing their values', () => {
+      const values = [1]
+      const obj = {
+        a: values,
+        get b () {
+          values.push(2)
+          return 'x'
+        }
+      }
+      assert.strictEqual(sp.stringify(obj), 'a=1&a=2&b=x')
+    })
+
+    it('Should stringify only own enumerable string-keyed properties', () => {
+      const obj = Object.create({ inherited: 'skip' })
+      obj.own = 'keep'
+      Object.defineProperty(obj, 'hidden', { value: 'skip' })
+      obj[Symbol('hidden')] = 'skip'
+      assert.strictEqual(sp.stringify(obj), 'own=keep')
     })
   })
 
