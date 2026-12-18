@@ -189,14 +189,20 @@ app.use(async (ctx, next) => {
 
   The Content-Type is defaulted to application/octet-stream.
 
-  Whenever a stream is set as the response body, `.onerror` is automatically added as a listener to the `error` event to catch any errors.
-  In addition, whenever the request is closed (even prematurely), the stream is destroyed.
-  If you do not want these two features, do not set the stream as the body directly.
-  For example, you may not want this when setting the body as an HTTP stream in a proxy as it would destroy the underlying connection.
+  Assigning a stream to `ctx.body` does not add an `error` listener. Koa waits
+  for all middleware to finish, including work after `await next()`, before
+  piping the stream to the response with `stream.pipeline()`. Koa passes pipeline
+  errors to `ctx.onerror` only if the app has an `error` listener at that time.
 
-  See: https://github.com/koajs/koa/pull/612 for more information.
+  Koa skips piping for `HEAD` requests, when the response is no longer writable,
+  or when `ctx.respond` is `false`. Attach your own `error` listener to the stream
+  in these cases and whenever the stream can fail before piping starts.
+  An unhandled `error` event can terminate the Node.js process.
 
-  Here's an example of stream error handling without automatically destroying the stream:
+  Koa destroys the stream when the response finishes or the connection closes
+  early. In a proxy, destroying the upstream HTTP stream can also
+  [close the underlying connection](https://github.com/koajs/koa/pull/612).
+  To keep Koa from destroying the source stream, use a `PassThrough` as the body.
 
 ```js
 const PassThrough = require('stream').PassThrough;
