@@ -22,6 +22,21 @@ describe('res.etag=', () => {
     res.etag = 'asdf'
     assert.strictEqual(res.header.etag, '"asdf"')
   })
+
+  it('should add quotes around a weak etag if necessary', () => {
+    const res = response()
+    res.etag = 'W/asdf'
+    assert.strictEqual(res.header.etag, 'W/"asdf"')
+
+    res.etag = 'W/'
+    assert.strictEqual(res.header.etag, 'W/""')
+  })
+
+  it('should treat lowercase w/ prefix as a strong etag', () => {
+    const res = response()
+    res.etag = 'w/asdf'
+    assert.strictEqual(res.header.etag, '"w/asdf"')
+  })
 })
 
 describe('res.etag', () => {
