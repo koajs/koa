@@ -112,10 +112,13 @@ ctx.response.status = 204;
 
 ### response.length=
 
-  Set response Content-Length to the given value. Replacing an existing
-  `response.body` with a different value drops this length, so set it after
-  the final body assignment. A length set before the first body assignment
-  is kept.
+  Set the response Content-Length. If the first body is a stream, Koa
+  keeps a preset length. Strings, Buffers and Blobs set their own length.
+  A Fetch `Response` can supply its own Content-Length header.
+
+  Replacing a body with a different value clears the previous length.
+  If you know the size of a replacement stream, set `response.length`
+  after assigning it.
 
 ### response.length
 
@@ -135,15 +138,23 @@ ctx.response.status = 204;
   - `Blob` streamed
   - `Stream` piped
   - `Object` || `Array` json-stringified
-  - `null` || `undefined` no content response
+  - `null` || `undefined` no content by default
 
-If `response.status` has not been set, Koa will automatically set the status to `200` or `204` depending on `response.body`. Specifically, if `response.body` has not been set or has been set as `null` or `undefined`, Koa will automatically set `response.status` to `204`. If you really want to send no content response with other status, you should override the `204` status as the following way:
+The default status is `404` when no body is set. Assigning a body other
+than `null` or `undefined` sets the status to `200` unless you already set
+one. A Fetch `Response` supplies its own status.
+
+If the response type is already `application/json` and the status allows a
+body, assigning `null` or `undefined` produces the JSON value `null` and
+keeps the current status, including the default `404`. On the first body
+assignment, Koa corrects a preset Content-Length to `4`.
+
+Otherwise, assigning `null` or `undefined` sets the status to `204` unless
+it is already `204`, `205` or `304`. To send an empty response with a
+different status, set the status after assigning `null`.
 
 ```js
-// This must be always set first before status, since null | undefined
-// body automatically sets the status to 204
 ctx.body = null;
-// Now we override the 204 status with the desired one
 ctx.status = 200;
 ```
 

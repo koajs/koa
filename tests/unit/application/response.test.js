@@ -99,6 +99,44 @@ describe('app.response', () => {
       .expect(200)
   })
 
+  function testStreamReplacement (name, createBody, expectedLength) {
+    it(`uses the replacement length for GET and HEAD when a ${name} replaces a string`, async () => {
+      const app = new Koa()
+      app.use(ctx => {
+        ctx.body = 'short'
+        ctx.body = createBody('hello world')
+      })
+
+      const client = request(app.callback())
+      const get = await client.get('/').expect(200, 'hello world')
+      assert.strictEqual(get.headers['content-length'], expectedLength)
+
+      const head = await client.head('/').expect(200)
+      assert.strictEqual(head.headers['content-length'], expectedLength)
+      assert(!head.text)
+    })
+  }
+
+  testStreamReplacement('ReadableStream', text => new Blob([text]).stream())
+  testStreamReplacement('Response', text => new Response(text))
+  testStreamReplacement('Response with its own length', text => {
+    return new Response(text, { headers: { 'Content-Length': '11' } })
+  }, '11')
+
+  it('sends the complete JSON null replacement on GET and its length on HEAD', async () => {
+    const app = new Koa()
+    app.use(ctx => {
+      ctx.type = 'json'
+      ctx.body = '0'
+      ctx.body = null
+    })
+
+    const client = request(app.callback())
+    await client.get('/').expect(200, 'null')
+    const head = await client.head('/').expect(200).expect('Content-Length', '4')
+    assert(!head.text)
+  })
+
   it('corrects a preset length without changing the default JSON null status', () => {
     const app = new Koa()
     app.use(ctx => {
