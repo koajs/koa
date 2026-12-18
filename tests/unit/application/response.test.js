@@ -99,6 +99,75 @@ describe('app.response', () => {
       .expect(200)
   })
 
+  it('corrects a preset length without changing the default JSON null status', () => {
+    const app = new Koa()
+    app.use(ctx => {
+      ctx.type = 'json'
+      ctx.length = 12
+      ctx.body = null
+    })
+
+    return request(app.callback()).get('/').expect('Content-Length', '4').expect(404, 'null')
+  })
+
+  const trailerCases = [
+    ['Koa', 'before'],
+    ['Koa', 'after'],
+    ['Node', 'before'],
+    ['Node', 'after'],
+    ['Koa', 'after', true],
+    ['Node', 'after', true]
+  ]
+  trailerCases.forEach(([api, order, flush]) => {
+    const timing = flush ? ' with an early flush' : ''
+    it(`sends trailers set by ${api} ${order} a JSON null body${timing}`, async () => {
+      const app = new Koa()
+      app.use(ctx => {
+        ctx.status = 200
+        ctx.type = 'json'
+        ctx.length = 12
+        const setHeader = api === 'Koa' ? ctx.set.bind(ctx) : ctx.res.setHeader.bind(ctx.res)
+        if (order === 'before') setHeader('Trailer', 'Server-Timing')
+        ctx.body = null
+        if (order === 'after') setHeader('Trailer', 'Server-Timing')
+        ctx.res.addTrailers({ 'Server-Timing': 'total;dur=1' })
+        if (flush) ctx.flushHeaders()
+      })
+
+      const res = await request(app.callback()).get('/').expect(200, 'null')
+      assert.strictEqual(res.headers['content-length'], undefined)
+      assert.strictEqual(res.headers['transfer-encoding'], 'chunked')
+      assert.strictEqual(res.res.trailers['server-timing'], 'total;dur=1')
+    })
+  })
+
+  it('drops a preset length when Node sets chunked encoding after a JSON null body', async () => {
+    const app = new Koa()
+    app.use(ctx => {
+      ctx.type = 'json'
+      ctx.length = 12
+      ctx.body = undefined
+      ctx.res.setHeader('Transfer-Encoding', 'chunked')
+    })
+
+    const res = await request(app.callback()).get('/').expect(404, 'null')
+    assert.strictEqual(res.headers['content-length'], undefined)
+    assert.strictEqual(res.headers['transfer-encoding'], 'chunked')
+  })
+
+  it('keeps the JSON null length and omits trailers on HEAD', async () => {
+    const app = new Koa()
+    app.use(ctx => {
+      ctx.type = 'json'
+      ctx.length = 12
+      ctx.body = null
+      ctx.set('Trailer', 'Server-Timing')
+    })
+
+    const res = await request(app.callback()).head('/').expect(404).expect('Content-Length', '4')
+    assert.strictEqual(res.headers.trailer, undefined)
+  })
+
   it('should not assign multiple content-type for response header', () => {
     app8.use((ctx, next) => {
       assert.throws(() => {
