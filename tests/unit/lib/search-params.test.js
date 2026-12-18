@@ -9,6 +9,17 @@ describe('search-params', () => {
       assert.strictEqual(sp.stringify({ a: true, b: false }), 'a=true&b=false')
     })
 
+    it('Should stringify BigInt values', () => {
+      assert.strictEqual(sp.stringify({ id: 9007199254740993n }), 'id=9007199254740993')
+      assert.strictEqual(sp.stringify({ a: [1n, 'x', 0n] }), 'a=1&a=x&a=0')
+    })
+
+    it('Should preserve non-finite numbers as strings', () => {
+      const values = [NaN, Infinity, -Infinity]
+      assert.strictEqual(sp.stringify({ a: NaN, b: Infinity, c: -Infinity }), 'a=NaN&b=Infinity&c=-Infinity')
+      assert.strictEqual(sp.stringify({ a: values }), 'a=NaN&a=Infinity&a=-Infinity')
+    })
+
     it('Should stringify an object with an array', () => {
       assert.deepStrictEqual(sp.stringify({ a: [1, 2] }), 'a=1&a=2')
       assert.strictEqual(sp.stringify({ a: [true, false, 0, '', true] }), 'a=true&a=false&a=0&a=&a=true')
