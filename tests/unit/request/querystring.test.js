@@ -21,6 +21,13 @@ describe('ctx.querystring', () => {
 })
 
 describe('ctx.querystring=', () => {
+  it('should remove a trailing question mark when clearing the querystring', () => {
+    const ctx = context({ url: '/store/shoes?' })
+    ctx.querystring = ''
+    assert.strictEqual(ctx.url, '/store/shoes')
+    assert.strictEqual(ctx.originalUrl, '/store/shoes?')
+  })
+
   it('should replace the querystring', () => {
     const ctx = context({ url: '/store/shoes' })
     ctx.querystring = 'page=2&color=blue'
