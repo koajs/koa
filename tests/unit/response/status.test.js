@@ -62,6 +62,15 @@ describe('res.status=', () => {
   })
 
   function strip (status) {
+    it('should clear falsy bodies immediately', () => {
+      [false, 0, ''].forEach(body => {
+        const res = response()
+        res.body = body
+        res.status = status
+        assert.strictEqual(res.body, null)
+      })
+    })
+
     it('should strip content related header fields', async () => {
       const app = new Koa()
 
@@ -80,7 +89,7 @@ describe('res.status=', () => {
         .get('/')
         .expect(status)
 
-      assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'Content-Type'), false)
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'content-type'), false)
       assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'content-length'), false)
       assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'content-encoding'), false)
       assert.strictEqual(res.text.length, 0)
@@ -101,7 +110,7 @@ describe('res.status=', () => {
         .get('/')
         .expect(status)
 
-      assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'Content-Type'), false)
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'content-type'), false)
       assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'content-length'), false)
       assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'content-encoding'), false)
       assert.strictEqual(res.text.length, 0)
