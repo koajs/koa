@@ -50,11 +50,14 @@
 
 ### request.origin
 
-  Get origin of URL, include `protocol` and `host`.
+  Get the value of the incoming `Origin` header, or `null` when the header
+  is absent or empty. An explicit `Origin: null` yields the string `'null'`.
+  Use `request.URL.origin` for the origin of the request URL.
 
 ```js
-ctx.request.origin
-// => http://example.com
+// GET http://api.example.com/users with Origin: https://app.example.com
+ctx.request.origin;     // => 'https://app.example.com'
+ctx.request.URL.origin; // => 'http://api.example.com'
 ```
 
 ### request.href
@@ -124,7 +127,8 @@ const ct = ctx.request.type;
 
 ### request.charset
 
-  Get request charset when present, or `undefined`:
+  Get the charset from the request's `Content-Type` header. Returns an empty
+  string if the header is missing, invalid, or has no charset parameter.
 
 ```js
 ctx.request.charset;
@@ -298,6 +302,10 @@ If no types are supplied, __all__ acceptable types are returned.
 If multiple types are supplied, the best match will be returned. If no matches are found, a `false` is returned, and you should send a `406 "Not Acceptable"` response to the client.
 
 In the case of missing accept headers where any type is acceptable, the first type will be returned. Thus, the order of types you supply is important.
+
+Koa's default content negotiation uses the current request headers. If middleware
+replaces `ctx.request.headers`, the next `ctx.accepts()` call uses the replacement,
+even if earlier middleware already checked the accepted types.
 
 ### request.accepts(types)
 

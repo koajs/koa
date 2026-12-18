@@ -14,6 +14,7 @@ describe('ctx.back([alt])', () => {
 
   it('should redirect to the same origin referrer', () => {
     const ctx = context()
+    ctx.req.socket = { encrypted: true }
     ctx.req.headers.host = 'example.com'
     ctx.req.headers.referrer = 'https://example.com/login'
     ctx.back()
@@ -37,6 +38,7 @@ describe('ctx.back([alt])', () => {
 
   it('should redirect to Referer to a same origin url', () => {
     const ctx = context({ url: '/', headers: { host: 'example.com', referer: 'https://example.com/login' } })
+    ctx.req.socket = { encrypted: true }
     ctx.back()
     assert.equal(ctx.response.header.location, 'https://example.com/login')
   })
@@ -61,5 +63,30 @@ describe('ctx.back([alt])', () => {
 
     ctx.back('/home')
     assert.equal(ctx.response.header.location, '/home')
+  })
+
+  it('should redirect to same-host Referer when Host has noncanonical casing or default port', () => {
+    const upper = context({ url: '/', headers: { host: 'EXAMPLE.COM', referer: 'http://example.com/return' } })
+    upper.back('/fallback')
+    assert.equal(upper.response.header.location, 'http://example.com/return')
+
+    const upperRel = context({ url: '/', headers: { host: 'EXAMPLE.COM', referer: '/return' } })
+    upperRel.back('/fallback')
+    assert.equal(upperRel.response.header.location, '/return')
+
+    const defaultHttpPort = context({ url: '/', headers: { host: 'example.com:80', referer: 'http://example.com/return' } })
+    defaultHttpPort.back('/fallback')
+    assert.equal(defaultHttpPort.response.header.location, 'http://example.com/return')
+
+    const nonDefaultPort = context({ url: '/', headers: { host: 'example.com:8080', referer: 'http://example.com/return' } })
+    nonDefaultPort.back('/fallback')
+    assert.equal(nonDefaultPort.response.header.location, '/fallback')
+  })
+
+  it('should not redirect to an http Referer from an https request', () => {
+    const ctx = context({ url: '/', headers: { host: 'example.com', referer: 'http://example.com/return' } })
+    ctx.req.socket = { encrypted: true }
+    ctx.back('/fallback')
+    assert.equal(ctx.response.header.location, '/fallback')
   })
 })
