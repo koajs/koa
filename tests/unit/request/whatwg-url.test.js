@@ -24,6 +24,16 @@ describe('req.URL', () => {
     assert.deepStrictEqual(req.URL, Object.create(null))
   })
 
+  const pathTargetHosts = [undefined, 'invalid host', 'evil.com\\.trusted.com']
+  pathTargetHosts.forEach(host => {
+    it(`should not parse the path as the host when Host is ${JSON.stringify(host)}`, () => {
+      const req = request({ url: '/admin/secret' })
+      if (host !== undefined) req.header.host = host
+      assert.deepStrictEqual(req.URL, Object.create(null))
+      assert.strictEqual(req.path, '/admin/secret')
+    })
+  })
+
   describe('absolute-form request target', () => {
     it('should parse http absolute-form like href', () => {
       const ctx = context({
