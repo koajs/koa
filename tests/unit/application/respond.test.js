@@ -9,6 +9,10 @@ const statuses = require('statuses')
 const assert = require('node:assert/strict')
 const Koa = require('../../..')
 const fs = require('fs')
+const http = require('node:http')
+const http2 = require('node:http2')
+const net = require('node:net')
+const { once } = require('node:events')
 
 describe('app.respond', () => {
   it('sends JSON when Fetch globals are unavailable', async t => {
@@ -799,6 +803,92 @@ describe('app.respond', () => {
         .expect('content-type', 'text/plain')
 
       assert.strictEqual(res.text, 'Streaming response from fetch')
+    })
+
+    it('should not forward hop-by-hop headers of a fetch() Response', async () => {
+      const upstream = http.createServer((req, res) => {
+        res.write('Hello ')
+        res.end('from upstream')
+      })
+      await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve))
+
+      const app = new Koa()
+      app.use(async ctx => {
+        ctx.body = await fetch(`http://127.0.0.1:${upstream.address().port}/`)
+      })
+      const server = app.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+
+      try {
+        const rawRequest = async request => {
+          const socket = net.connect(server.address().port, '127.0.0.1')
+          socket.write(request)
+          let timedOut = false
+          socket.setTimeout(3000, () => {
+            timedOut = true
+            socket.destroy()
+          })
+          let raw = ''
+          socket.setEncoding('latin1')
+          socket.on('data', chunk => { raw += chunk })
+          await once(socket, 'close')
+          // The server must close the connection itself.
+          assert.strictEqual(timedOut, false, 'connection was left open')
+          return raw.split('\r\n\r\n')
+        }
+
+        // An HTTP/1.0 client can't read chunked framing and expects the
+        // connection to close, so neither the upstream's Transfer-Encoding
+        // nor its Connection: keep-alive may leak into this response.
+        let [head, body] = await rawRequest('GET / HTTP/1.0\r\nHost: localhost\r\n\r\n')
+        assert.match(head, /^HTTP\/1\.1 200 /)
+        assert.doesNotMatch(head, /^(transfer-encoding|keep-alive|connection: keep-alive)/im)
+        assert.strictEqual(body, 'Hello from upstream')
+
+        // A client that asks to close the connection must not get the
+        // upstream's keep-alive back.
+        ;[head] = await rawRequest('GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
+        assert.match(head, /^HTTP\/1\.1 200 /)
+        assert.match(head, /^connection: close$/im)
+        assert.doesNotMatch(head, /^keep-alive:/im)
+      } finally {
+        server.close()
+        upstream.close()
+      }
+    })
+
+    it('should respond over HTTP/2 when a Response carries connection headers', async () => {
+      const app = new Koa()
+      app.use(ctx => {
+        ctx.body = new Response('Hello over HTTP/2', {
+          headers: {
+            'Content-Type': 'text/plain',
+            Connection: 'keep-alive',
+            'Keep-Alive': 'timeout=5',
+            'Transfer-Encoding': 'chunked'
+          }
+        })
+      })
+      const server = http2.createServer(app.callback())
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      const client = http2.connect(`http://127.0.0.1:${server.address().port}`)
+
+      try {
+        const stream = client.request({ ':path': '/' })
+        stream.setEncoding('utf8')
+        let body = ''
+        stream.on('data', chunk => { body += chunk })
+        const [headers] = await once(stream, 'response')
+        await once(stream, 'end')
+
+        assert.strictEqual(headers[':status'], 200)
+        assert.strictEqual(headers['content-type'], 'text/plain')
+        assert.strictEqual(body, 'Hello over HTTP/2')
+      } finally {
+        client.close()
+        server.close()
+      }
     })
 
     it('should handle Response from fetch() with Blob body', async () => {
