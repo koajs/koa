@@ -370,10 +370,13 @@ ctx.body = 'Redirecting to shopping cart';
 ctx.response.lastModified = new Date();
 ```
 
+### response.etag
+
+  Return the `ETag` header, or `undefined` if it is unset.
+
 ### response.etag=
 
   Set the ETag of a response including the wrapped `"`s.
-  Note that there is no corresponding `response.etag` getter.
 
 ```js
 ctx.response.etag = crypto.createHash('md5').update(ctx.body).digest('hex');
