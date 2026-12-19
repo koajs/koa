@@ -67,6 +67,10 @@ jobs:
       run: |
         npm ci --ignore-scripts
         npm ci --prefix .bench-base --omit=dev --ignore-scripts
+        node_modules/.bin/tsc
+        if [ -f .bench-base/tsconfig.json ]; then
+          node_modules/.bin/tsc --project .bench-base
+        fi
         echo 'BENCH_HARNESS=.' >> "$GITHUB_ENV"
     - name: Install the latest published Koa release
       id: release
