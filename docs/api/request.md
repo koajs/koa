@@ -46,7 +46,8 @@
 
 ### request.originalUrl
 
-  Get request original URL.
+  Get the original request target captured when Koa creates the context.
+  Use it to read the incoming URL after changing `request.url` or `request.path`.
 
 ### request.origin
 
@@ -62,11 +63,16 @@ ctx.request.URL.origin; // => 'http://api.example.com'
 
 ### request.href
 
-  Get full request URL, include `protocol`, `host` and `url`.
+  Get the full original request URL. Koa uses the original target to build
+  this URL, as it does for `request.URL`.
 
 ```js
-ctx.request.href;
-// => http://example.com/foo/bar?q=1
+// GET http://example.com/foo/bar?q=1
+ctx.request.path = '/internal';
+ctx.request.url;          // => '/internal?q=1'
+ctx.request.originalUrl;  // => '/foo/bar?q=1'
+ctx.request.href;         // => 'http://example.com/foo/bar?q=1'
+ctx.request.URL.pathname; // => '/foo/bar'
 ```
 
 ### request.path
