@@ -24,6 +24,16 @@ describe('req.URL', () => {
     assert.deepStrictEqual(req.URL, Object.create(null))
   })
 
+  it('should return empty object when host is missing', () => {
+    const ctx = context({ url: '/foo?x=1', headers: {} })
+    assert.deepStrictEqual(ctx.URL, Object.create(null))
+  })
+
+  it('should return empty object when host is empty', () => {
+    const ctx = context({ url: '/foo?x=1', headers: { host: '' } })
+    assert.deepStrictEqual(ctx.URL, Object.create(null))
+  })
+
   describe('absolute-form request target', () => {
     it('should parse http absolute-form like href', () => {
       const ctx = context({
