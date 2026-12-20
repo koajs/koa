@@ -53,9 +53,18 @@ app.use(async ctx => {
 ### ctx.state
 
   The recommended namespace for passing information through middleware and to your frontend views.
+  Koa initializes it to a fresh object for each request. Set values before calling
+  `next()` when downstream middleware needs to read them.
 
 ```js
-ctx.state.user = await User.find(id);
+app.use(async (ctx, next) => {
+  ctx.state.theme = 'light';
+  await next();
+});
+
+app.use((ctx) => {
+  ctx.body = { theme: ctx.state.theme };
+});
 ```
 
 ### ctx.app
