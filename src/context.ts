@@ -16,7 +16,7 @@ import { normalizeError, normalizeHeader } from './utils.js'
 const proto: ContextMethods & ThisType<Context> = {
 
   inspect () {
-    if (this === proto) return this
+    if (!this.request) return this
     return this.toJSON()
   },
 
