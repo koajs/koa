@@ -3,6 +3,7 @@
 const { describe, it } = require('node:test')
 const { EventEmitter } = require('node:events')
 const { ServerResponse } = require('node:http')
+const { PassThrough } = require('node:stream')
 const { setImmediate: nextTurn } = require('node:timers/promises')
 const request = require('supertest')
 const statuses = require('statuses')
@@ -135,6 +136,70 @@ describe('app.respond', () => {
 
   testUnusedBody('ReadableStream', stream => stream)
   testUnusedBody('Response', stream => new Response(stream))
+
+  function http2Context (stream) {
+    const req = { httpVersionMajor: 2, method: 'GET' }
+    const res = new ServerResponse(req)
+    res.stream = stream
+    const closed = stream.closed || stream.destroyed
+    res.socket = closed ? undefined : stream
+    const ctx = new Koa().createContext(req, res)
+    return ctx
+  }
+
+  it('destroys a Node body assigned after HTTP/2 close', async () => {
+    const stream = new EventEmitter()
+    stream.closed = true
+    const ctx = http2Context(stream)
+    const body = new PassThrough()
+    ctx.body = body
+    await nextTurn()
+    assert.strictEqual(body.destroyed, true)
+    assert.strictEqual(stream.listenerCount('close'), 0)
+  })
+
+  it('cancels a web body assigned after HTTP/2 stream destruction', async t => {
+    const stream = new EventEmitter()
+    stream.destroyed = true
+    const ctx = http2Context(stream)
+    const cancel = t.mock.fn()
+    ctx.body = new ReadableStream({ cancel })
+    await nextTurn()
+    assert.strictEqual(cancel.mock.callCount(), 1)
+  })
+
+  it('keeps a Node body open until its HTTP/2 stream closes', () => {
+    const stream = new PassThrough()
+    const ctx = http2Context(stream)
+    const body = new PassThrough()
+    ctx.body = body
+    assert.strictEqual(body.destroyed, false)
+    stream.emit('close')
+    assert.strictEqual(body.destroyed, true)
+    assert.strictEqual(stream.listenerCount('close'), 0)
+  })
+
+  it('cancels an unused Response body once on HTTP/2 close', t => {
+    const stream = new PassThrough()
+    const ctx = http2Context(stream)
+    const cancel = t.mock.fn()
+    ctx.body = new Response(new ReadableStream({ cancel }))
+    assert.strictEqual(cancel.mock.callCount(), 0)
+    stream.emit('close')
+    assert.strictEqual(cancel.mock.callCount(), 1)
+    assert.strictEqual(stream.listenerCount('close'), 0)
+  })
+
+  it('sends a complete HTTP/2 GET body before cleanup', async () => {
+    const app = new Koa()
+    app.use(ctx => {
+      ctx.type = 'text'
+      ctx.body = new PassThrough()
+      ctx.body.end('complete')
+    })
+
+    await request(app.callback(), { http2: true }).get('/').expect(200, 'complete')
+  })
 
   it('cancels an unused HTTP/2 HEAD body after middleware finishes', async () => {
     const app = new Koa()
