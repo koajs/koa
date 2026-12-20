@@ -30,8 +30,13 @@ export function isNativeError (value: unknown): value is Error {
   return Object.prototype.toString.call(value) === ERROR_TAG || value instanceof Error
 }
 
-export function reportStreamError (ctx: Context, error: unknown) {
-  if (ctx.app.listenerCount(ERROR_EVENT)) ctx.onerror(error)
+// The pipeline and on-finished can report the same error on a single request.
+const streamErrors = new WeakMap<object, Error>()
+
+export function reportStreamError<State, Extension> (ctx: Context<State, Extension>, error: Error) {
+  if (streamErrors.get(ctx) === error || !ctx.app.listenerCount(ERROR_EVENT)) return
+  streamErrors.set(ctx, error)
+  ctx.onerror(error)
 }
 
 export function isStream (value: unknown): value is Stream {

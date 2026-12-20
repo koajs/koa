@@ -48,6 +48,15 @@ describe('app.onerror(err)', () => {
     spy.mock.restore()
   })
 
+  it('logs the message when the error has no stack', t => {
+    const app = new Koa()
+    const err = new Error('boom')
+    err.stack = undefined
+    const spy = t.mock.method(console, 'error', () => {})
+    app.onerror(err)
+    assert.strictEqual(spy.mock.calls[0].arguments[0].trim(), 'Error: boom')
+  })
+
   it('should log the error to stderr', () => {
     const app = new Koa()
     app.env = 'dev'

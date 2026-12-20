@@ -1,32 +1,26 @@
 import { format, inspect } from 'node:util'
-import createError = require('http-errors')
-import httpAssert = require('http-assert')
-import delegate = require('delegates')
-import statuses = require('statuses')
-import Cookies = require('cookies')
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import createError from 'http-errors'
+import httpAssert from 'http-assert'
+import delegate from 'delegates'
+import statuses from 'statuses'
+import Cookies from 'cookies'
 
 import {
   BODY_TYPE, COOKIES, ERROR_EVENT, ERROR_INSPECT_OPTIONS, GENERATED_ERROR_HEADERS, INSPECT_PLACEHOLDERS,
-  NON_ERROR_MESSAGE, NON_ERROR_PREFIX, REQUEST_DELEGATES, RESPONSE_DELEGATES, STATUS
+  METHOD, NON_ERROR_MESSAGE, NON_ERROR_PREFIX, REQUEST_DELEGATES, RESPONSE_DELEGATES, STATUS
 } from './constants.js'
-import type { Context, ContextPrototype, KoaError } from './types.js'
+import type { Context, ContextMethods, ContextPrototype, KoaError } from './types.js'
 import { isNativeError, normalizeHeader } from './utils.js'
 
-const proto: ContextPrototype & ThisType<Context> = {
+const proto: ContextMethods & ThisType<Context> = {
 
-  /**
-   * util.inspect() implementation, which
-   * just returns the JSON output.
-   * @api public
-   */
   inspect () {
     if (this === proto) return this
     return this.toJSON()
   },
 
   /**
-   * Return JSON representation.
-   *
    * Here we explicitly invoke .toJSON() on each
    * object, as iteration will otherwise fail due
    * to the getters and cause utilities such as
@@ -75,11 +69,7 @@ const proto: ContextPrototype & ThisType<Context> = {
     throw Reflect.apply(createError, undefined, args)
   },
 
-  /**
-   * Default error handling.
-   * @api private
-   */
-  onerror (error: unknown) {
+  onerror (error) {
     // Node-style callbacks pass null on success.
     if (error == null) return
 
@@ -97,12 +87,14 @@ const proto: ContextPrototype & ThisType<Context> = {
     err.status = status
     this.status = status
     this.length = Buffer.byteLength(msg)
-    this.res.end(msg)
+    const isHead = this.method === METHOD.head
+    if (isHead) this.res.end()
+    else this.res.end(msg)
   },
 
   get cookies () {
     if (!this[COOKIES]) {
-      this[COOKIES] = new Cookies(this.req, this.res, {
+      this[COOKIES] = new Cookies(this.req as IncomingMessage, this.res as ServerResponse, {
         keys: this.app.keys,
         secure: this.request.secure
       })
@@ -119,7 +111,7 @@ Object.assign(proto, { [inspect.custom]: proto.inspect })
 applyDelegates(RESPONSE_DELEGATES)
 applyDelegates(REQUEST_DELEGATES)
 
-export = proto
+export default proto as ContextPrototype
 
 function applyDelegates (spec: typeof REQUEST_DELEGATES | typeof RESPONSE_DELEGATES) {
   const target = delegate(proto, spec.target)
@@ -142,11 +134,10 @@ function normalizeError (error: unknown): KoaError {
 
 function setErrorHeaders (ctx: Context, err: KoaError) {
   const { res } = ctx
-  /* istanbul ignore else */
   if (typeof res.getHeaderNames === 'function') {
     res.getHeaderNames().forEach(name => res.removeHeader(name))
   } else {
-    res._headers = {} // Node < 7.7
+    res._headers = {}
   }
 
   const headers = err.headers || {}

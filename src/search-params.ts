@@ -47,13 +47,12 @@ function appendValues (params: URLSearchParams, key: string, value: unknown) {
  * Mutate the supplied object and append to existing arrays in place.
  */
 function appendParsedValue (obj: ParsedQuery, key: string, value: string) {
-  const hasKey = Object.hasOwn(obj, key)
-  if (!hasKey) {
+  const previous = Object.hasOwn(obj, key) ? obj[key] : undefined
+  if (previous === undefined) {
     const property = { value, writable: true, enumerable: true, configurable: true }
     Object.defineProperty(obj, key, property)
     return
   }
-  const previous = obj[key]
   if (Array.isArray(previous)) previous[previous.length] = value
   else obj[key] = [previous, value]
 }

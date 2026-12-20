@@ -1,28 +1,28 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { EventEmitter } from 'node:events'
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import Stream = require('node:stream')
+import { createServer, type Server, type ServerResponse } from 'node:http'
+import Stream from 'node:stream'
 import { debuglog, format, inspect } from 'node:util'
 import { startupSnapshot } from 'node:v8'
-import onFinished = require('on-finished')
-import statuses = require('statuses')
-import createHttpError = require('http-errors')
+import createHttpError from 'http-errors'
+import compose from 'koa-compose'
+import onFinished from 'on-finished'
+import statuses from 'statuses'
 
-import request = require('./request.js')
-import response = require('./response.js')
-import context = require('./context.js')
+import request from './request.js'
+import response from './response.js'
+import context from './context.js'
 import {
   APP_DEFAULTS, APP_JSON_KEYS, BODY_TYPE, DEBUG_LISTEN, DEBUG_NAMESPACE, DEBUG_USE,
   ERROR_EVENT, ERROR_INDENT, ERROR_LINE_START, HEADER, HTTP_2, INVALID_MIDDLEWARE,
   METHOD, NON_ERROR_MESSAGE, NON_ERROR_PREFIX, STATUS, UNNAMED_MIDDLEWARE
 } from './constants.js'
 import type {
-  ApplicationOptions, ComposedMiddleware, Compose, Context, KoaError, KoaRequest,
-  KoaResponse, ListenArgs, Middleware
+  ApplicationOptions, ComposedMiddleware, Compose, Context as KoaContext, ContextPrototype, DefaultState,
+  KoaError, KoaRequest, KoaResponse, ListenArgs, Middleware as KoaMiddleware,
+  NodeRequest, NodeResponse, RegisteredMiddleware, RequestListener, RequestPrototype, ResponsePrototype
 } from './types.js'
 import { isFetchResponse, isNativeError, isReadableStream, isStream, only, reportStreamError } from './utils.js'
-
-const compose: Compose = require('koa-compose')
 
 Object.defineProperty(createHttpError.HttpError, Symbol.hasInstance, {
   configurable: true,
@@ -34,7 +34,9 @@ Object.defineProperty(createHttpError.HttpError, Symbol.hasInstance, {
   }
 })
 
-class Application extends EventEmitter {
+class Application<State = DefaultState, Extension = unknown> extends EventEmitter<{
+  error: [err: KoaError, ctx?: Application.Context<State, Extension>]
+}> {
   static createHttpError: typeof createHttpError = createHttpError
   static HttpError = createHttpError.HttpError
   static isHttpError = createHttpError.isHttpError
@@ -44,14 +46,14 @@ class Application extends EventEmitter {
   declare proxyIpHeader: string
   declare maxIpsCount: number
   declare env: string
-  declare compose: Compose
-  declare keys?: ApplicationOptions['keys']
-  declare middleware: Middleware[]
-  declare context: Context
-  declare request: KoaRequest
-  declare response: KoaResponse
+  declare compose: Compose<Application.Context<State, Extension>>
+  declare keys?: ApplicationOptions<Application.Context<State, Extension>>['keys']
+  declare middleware: RegisteredMiddleware<Application.Context<State, Extension>>[]
+  declare context: ContextPrototype & Extension
+  declare request: RequestPrototype
+  declare response: ResponsePrototype
   declare silent?: boolean
-  declare ctxStorage?: AsyncLocalStorage<Context> | null
+  declare ctxStorage?: AsyncLocalStorage<Application.Context<State, Extension>> | null
   declare [inspect.custom]: Application['inspect']
 
   /**
@@ -68,7 +70,7 @@ class Application extends EventEmitter {
    * @param [options.asyncLocalStorage] Pass `true` or an instance of `AsyncLocalStorage` to enable async local storage.
    * @api public
    */
-  constructor (options?: ApplicationOptions) {
+  constructor (options?: ApplicationOptions<Application.Context<State, Extension>>) {
     super()
     options = options || {}
     this.proxy = options.proxy || APP_DEFAULTS.proxy
@@ -87,9 +89,10 @@ class Application extends EventEmitter {
     if (options.asyncLocalStorage) {
       if (startupSnapshot?.isBuildingSnapshot?.()) {
         this.ctxStorage = null
-        startupSnapshot.addDeserializeCallback(({ app, options }: { app: Application, options: ApplicationOptions }) => {
+        const snapshot = { app: this, options }
+        startupSnapshot.addDeserializeCallback(({ app, options }: typeof snapshot) => {
           app.ctxStorage = getAsyncLocalStorage(options)
-        }, { app: this, options })
+        }, snapshot)
       } else {
         this.ctxStorage = getAsyncLocalStorage(options)
       }
@@ -109,18 +112,13 @@ class Application extends EventEmitter {
   }
 
   /**
-   * Return JSON representation.
-   * We only bother showing settings.
+   * Serialize only the application settings.
    * @api public
    */
   toJSON () {
     return only(this, APP_JSON_KEYS)
   }
 
-  /**
-   * Inspect implementation.
-   * @api public
-   */
   inspect () {
     return this.toJSON()
   }
@@ -132,7 +130,7 @@ class Application extends EventEmitter {
    * @return self
    * @api public
    */
-  use (fn: Middleware) {
+  use (fn: Application.Middleware<State, Extension>) {
     if (typeof fn !== 'function') { throw new TypeError(INVALID_MIDDLEWARE) }
     debug(DEBUG_USE, fn._name || fn.name || UNNAMED_MIDDLEWARE)
     this.middleware.push(fn)
@@ -140,16 +138,16 @@ class Application extends EventEmitter {
   }
 
   /**
-   * Return a request handler callback
-   * for node's native http server.
+   * Return a request listener for Node's HTTP, HTTPS, and HTTP/2 servers.
    * @api public
    */
+  callback (): RequestListener
   callback () {
     const fn = this.compose(this.middleware)
 
     if (!this.listenerCount(ERROR_EVENT)) this.on(ERROR_EVENT, this.onerror)
 
-    const handleRequest = (req: IncomingMessage, res: ServerResponse) => {
+    const handleRequest = (req: NodeRequest, res: NodeResponse) => {
       const ctx = this.createContext(req, res)
       if (!this.ctxStorage) {
         return this.handleRequest(ctx, fn)
@@ -169,19 +167,19 @@ class Application extends EventEmitter {
     if (this.ctxStorage) return this.ctxStorage.getStore()
   }
 
-  /**
-   * Handle request in callback.
-   * @api private
-   */
-  handleRequest (ctx: Context, fnMiddleware: ComposedMiddleware) {
+  private handleRequest (
+    ctx: Application.Context<State, Extension>,
+    fnMiddleware: ComposedMiddleware<Application.Context<State, Extension>>
+  ) {
     const res = ctx.res
     res.statusCode = STATUS.notFound
-    const onerror = (err: unknown) => ctx.onerror(err)
     const handleResponse = () => respond(ctx)
-    onFinished(res, onerror)
+    onFinished(res as ServerResponse, err => {
+      if (err) reportStreamError(ctx, err)
+    })
     const result = fnMiddleware(ctx).then(handleResponse).catch(err => {
       if (err == null) err = new Error(`${NON_ERROR_PREFIX}${err}`)
-      return onerror(err)
+      return ctx.onerror(err)
     })
     if (res.socket !== null) return result
     return result.finally(() => {
@@ -189,14 +187,12 @@ class Application extends EventEmitter {
     })
   }
 
-  /**
-   * Initialize a new context.
-   * @api private
-   */
-  createContext (req: IncomingMessage, res: ServerResponse): Context {
-    const context: Context = Object.create(this.context)
-    const request: KoaRequest = (context.request = Object.create(this.request))
-    const response: KoaResponse = (context.response = Object.create(this.response))
+  private createContext (req: NodeRequest, res: NodeResponse): Application.Context<State, Extension> {
+    const context: Application.Context<State, Extension> = Object.create(this.context)
+    const request: KoaRequest<State, Extension> = Object.create(this.request)
+    context.request = request
+    const response: KoaResponse<State, Extension> = Object.create(this.response)
+    context.response = response
     context.app = request.app = response.app = this
     context.req = request.req = response.req = req
     context.res = request.res = response.res = res
@@ -204,15 +200,11 @@ class Application extends EventEmitter {
     request.response = response
     response.request = request
     context.originalUrl = request.originalUrl = req.url!
-    context.state = {}
+    context.state = {} as State
     return context
   }
 
-  /**
-   * Default error handler.
-   * @api private
-   */
-  onerror (err: KoaError) {
+  private onerror (err: KoaError) {
     if (!isNativeError(err)) { throw new TypeError(format(NON_ERROR_MESSAGE, err)) }
 
     if (err.status === STATUS.notFound || err.expose) return
@@ -231,6 +223,11 @@ class Application extends EventEmitter {
   }
 }
 
+declare namespace Application {
+  type Context<State = DefaultState, Extension = unknown> = KoaContext<State, Extension> & Extension
+  type Middleware<State = DefaultState, Extension = unknown> = KoaMiddleware<Context<State, Extension>>
+}
+
 const debug = debuglog(DEBUG_NAMESPACE)
 
 function isHttpErrorLike (err: unknown) {
@@ -244,20 +241,32 @@ function isHttpErrorLike (err: unknown) {
   return hasMatchingStatusCode
 }
 
-function getAsyncLocalStorage (options: ApplicationOptions) {
+function getAsyncLocalStorage<Ctx> (options: ApplicationOptions<Ctx>) {
   if (options.asyncLocalStorage instanceof AsyncLocalStorage) {
     return options.asyncLocalStorage
   }
-  return new AsyncLocalStorage<Context>()
+  const storage = new AsyncLocalStorage<Ctx>()
+  return storage
 }
 
-function respond (ctx: Context) {
+function finishStreamWatch (ctx: KoaContext<unknown>) {
+  const pending = ctx.response._pendingStream
+  if (!pending) return
+  delete ctx.response._pendingStream
+  if (ctx.writable && ctx.method !== METHOD.head) pending.detach()
+  return pending.error
+}
+
+function respond (ctx: KoaContext<unknown>) {
   if (ctx.respond === false) return
   const { res } = ctx
-  if (!ctx.writable) {
-    handleUnpipedStreamErrors(ctx)
-    return res.end()
+  const error = finishStreamWatch(ctx)
+  if (error) {
+    reportStreamError(ctx, error)
+    if (ctx.writable) res.destroy()
+    return
   }
+  if (!ctx.writable) return res.end()
 
   const { body, status } = ctx
   if (statuses.empty[status]) {
@@ -272,7 +281,7 @@ function respond (ctx: Context) {
   return result
 }
 
-function respondHead (ctx: Context) {
+function respondHead (ctx: KoaContext<unknown>) {
   const { res, response } = ctx
   const needsLength = !res.headersSent && !response.has(HEADER.contentLength)
   if (needsLength) {
@@ -280,21 +289,11 @@ function respondHead (ctx: Context) {
     const knownLength = length !== undefined && Number.isInteger(length)
     if (knownLength) ctx.length = length
   }
-  handleUnpipedStreamErrors(ctx)
   response._removeConflictingHeaders()
   return res.end()
 }
 
-/**
- * Report errors from a stream body that respond() does not pipe.
- * Without a listener, an `error` event on it would crash the process.
- */
-function handleUnpipedStreamErrors (ctx: Context) {
-  const { body } = ctx
-  if (isStream(body)) body.once(ERROR_EVENT, err => reportStreamError(ctx, err))
-}
-
-function respondStatus (ctx: Context, status: number) {
+function respondStatus (ctx: KoaContext<unknown>, status: number) {
   const { res, response } = ctx
   if (response._explicitNullBody) {
     response.remove(HEADER.contentType)
@@ -312,7 +311,7 @@ function respondStatus (ctx: Context, status: number) {
   return res.end(message)
 }
 
-function respondBody (ctx: Context, body: unknown) {
+function respondBody (ctx: KoaContext<unknown>, body: unknown) {
   const { res } = ctx
   if (Buffer.isBuffer(body)) return res.end(body)
   if (typeof body === 'string') {
@@ -341,4 +340,4 @@ function getResponseStream (body: unknown) {
   return stream
 }
 
-export = Application
+export default Application

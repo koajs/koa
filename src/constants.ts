@@ -111,17 +111,12 @@ export const REFERER_HEADER = HEADER.referer.toLowerCase()
 export const REFERRER_HEADER = HEADER.referrer.toLowerCase()
 export const SET_COOKIE_HEADER = HEADER.setCookie.toLowerCase()
 
-export const GENERATED_ERROR_HEADERS = Object.freeze([
-  HEADER.contentType.toLowerCase(),
-  HEADER.contentLength.toLowerCase()
-])
+const generatedErrorHeaders = [HEADER.contentType, HEADER.contentLength] as const
+const singleValueHeaders = [...generatedErrorHeaders, HEADER.location, HEADER.etag, HEADER.lastModified] as const
 
-export const SINGLE_VALUE_HEADERS = Object.freeze([
-  ...GENERATED_ERROR_HEADERS,
-  HEADER.location.toLowerCase(),
-  HEADER.etag.toLowerCase(),
-  HEADER.lastModified.toLowerCase()
-])
+export type SingleValueHeader = Lowercase<typeof singleValueHeaders[number]>
+export const GENERATED_ERROR_HEADERS = Object.freeze(generatedErrorHeaders.map(name => name.toLowerCase()))
+export const SINGLE_VALUE_HEADERS = Object.freeze(singleValueHeaders.map(name => name.toLowerCase()))
 
 export const RESPONSE_DELEGATES = {
   target: 'response',

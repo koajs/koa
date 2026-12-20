@@ -1,12 +1,12 @@
 import { inspect } from 'node:util'
 import { isIP } from 'node:net'
 import { URL, format as stringify } from 'node:url'
-import type { IncomingHttpHeaders } from 'node:http'
-import createAccept = require('accepts')
-import contentType = require('content-type')
-import parse = require('parseurl')
-import typeis = require('type-is')
-import fresh = require('fresh')
+import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from 'node:http'
+import createAccept from 'accepts'
+import contentType from 'content-type'
+import parse from 'parseurl'
+import typeis from 'type-is'
+import fresh from 'fresh'
 
 import {
   DECIMAL_RADIX, DOMAIN_SEPARATOR, HEADER, HEADER_LIST_SEPARATOR, HOST_PORT_SEPARATOR,
@@ -16,7 +16,7 @@ import {
   STATUS, VALID_CONTENT_LENGTH
 } from './constants.js'
 import { parse as parseQuery, stringify as stringifyQuery } from './search-params.js'
-import type { KoaRequest, NegotiationArgs, NegotiationMethod, ParsedQuery, QueryInput, RequestPrototype } from './types.js'
+import type { KoaRequest, Negotiate, NegotiationArgs, NegotiationMethod, NodeRequest, ParsedQuery, QueryInput, RequestPrototype } from './types.js'
 import { getMediaType, only } from './utils.js'
 
 const accepts = negotiate('types')
@@ -26,93 +26,62 @@ const acceptsLanguages = negotiate('languages')
 
 const request: RequestPrototype & ThisType<KoaRequest> = {
 
-  /**
-   * Return request header.
-   * @api public
-   */
   get header () {
     return this.req.headers
   },
 
-  /**
-   * Set request header.
-   * @api public
-   */
   set header (val: IncomingHttpHeaders) {
-    this.req.headers = val
+    this.headers = val
   },
 
-  /**
-   * Return request header, alias as request.header
-   * @api public
-   */
   get headers () {
     return this.req.headers
   },
 
-  /**
-   * Set request header, alias as request.header
-   * @api public
-   */
   set headers (val: IncomingHttpHeaders) {
-    this.req.headers = val
+    const { req } = this
+    if (!('stream' in req)) {
+      req.headers = val
+      return
+    }
+
+    // HTTP/2 exposes a getter-only map that also stores :method and :path.
+    const headers = req.headers
+    if (headers === val) return
+    Object.keys(headers).forEach(name => {
+      if (!name.startsWith(':')) delete headers[name]
+    })
+    Object.assign(headers, val)
+    delete this._acceptCache
   },
 
-  /**
-   * Get request URL.
-   * @api public
-   */
   get url () {
     return this.req.url!
   },
 
-  /**
-   * Set request URL.
-   * @api public
-   */
   set url (val: string) {
     this.req.url = val
   },
 
-  /**
-   * Get the origin header.
-   * @api public
-   */
   get origin () {
     return this.req.headers.origin || null
   },
 
-  /**
-   * Get full request URL.
-   * @api public
-   */
   get href () {
     const href = getRequestHref(this, this.originalUrl)
     return href
   },
 
-  /**
-   * Get request method.
-   * @api public
-   */
   get method () {
     return this.req.method!
   },
 
-  /**
-   * Set request method.
-   * @api public
-   */
   set method (val: string) {
-    this.req.method = val
+    Reflect.set(this.req, 'method', val)
   },
 
-  /**
-   * Get request pathname.
-   * @api public
-   */
   get path (): string | null {
-    return parse(this.req)!.pathname
+    return parseRequest(this.req).pathname
   },
 
   /**
@@ -120,7 +89,7 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
    * @api public
    */
   set path (path: string) {
-    const url = parse(this.req)!
+    const url = parseRequest(this.req)
     if (url.pathname === path) return
 
     url.pathname = path
@@ -129,39 +98,23 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
     this.url = stringify(url)
   },
 
-  /**
-   * Get parsed query string.
-   * @api public
-   */
   get query (): ParsedQuery {
     const str = this.querystring
     const c: Record<string, ParsedQuery> = this._querycache ??= Object.create(null)
     return c[str] || (c[str] = parseQuery(str))
   },
 
-  /**
-   * Set query string as an object.
-   * @api public
-   */
   set query (obj: QueryInput) {
     this.querystring = stringifyQuery(obj)
   },
 
-  /**
-   * Get query string.
-   * @api public
-   */
   get querystring () {
     if (!this.req) return ''
-    return (parse(this.req)!.query || '') as string
+    return (parseRequest(this.req).query || '') as string
   },
 
-  /**
-   * Set query string.
-   * @api public
-   */
   set querystring (str: string) {
-    const url = parse(this.req)!
+    const url = parseRequest(this.req)
     if (url.search === (str === '' ? null : `${QUERY_PREFIX}${str}`)) return
 
     url.search = str
@@ -179,11 +132,6 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
     return `${QUERY_PREFIX}${this.querystring}`
   },
 
-  /**
-   * Set the search string. Same as
-   * request.querystring= but included for ubiquity.
-   * @api public
-   */
   set search (str: string) {
     this.querystring = str
   },
@@ -206,7 +154,6 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
     if (!host) return ''
     host = splitCommaSeparatedValues(host, 1)[0]
     // Host header may contain userinfo (e.g., "user@host") which is invalid per RFC 7230.
-    // Use URL parser to correctly extract the host portion.
     if (host.includes(HOST_USERINFO_SEPARATOR)) {
       try {
         host = new URL(`${HTTP_ORIGIN_PREFIX}${host}`).host
@@ -232,7 +179,7 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
     const hasInvalidIPv6Characters = isIPv6 && INVALID_IPV6_HOST_CHARACTERS.test(host)
     if (hasInvalidIPv6Characters) return ''
     try {
-      if (isIPv6) return new URL(`${HTTP_ORIGIN_PREFIX}${host}`).hostname // IPv6
+      if (isIPv6) return new URL(`${HTTP_ORIGIN_PREFIX}${host}`).hostname
       return host.split(HOST_PORT_SEPARATOR, 1)[0]
     } catch {
       return ''
@@ -240,11 +187,11 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
   },
 
   /**
-   * Get WHATWG parsed URL.
-   * Lazily memoized.
+   * Cache the parsed URL on first access. If parsing fails, cache an empty
+   * object with no prototype.
    * @api public
    */
-  get URL (): URL | Record<string, never> {
+  get URL () {
     const cached = this.memoizedURL
     if (cached) return cached
     try {
@@ -266,39 +213,24 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
     const method = this.method
     const status = this.ctx.status
 
-    // GET or HEAD for weak freshness validation only
     if (method !== METHOD.get && method !== METHOD.head) return false
 
-    // 2xx or 304 as per rfc2616 14.26
     if ((status >= STATUS.ok && status < STATUS.multipleChoices) || status === STATUS.notModified) {
-      return fresh(this.header, this.response.header)
+      const validators: Pick<OutgoingHttpHeaders, 'etag' | 'last-modified'> = this.response.header
+      return fresh(this.header, validators)
     }
 
     return false
   },
 
-  /**
-   * Check if the request is stale, aka
-   * "Last-Modified" and / or the "ETag" for the
-   * resource has changed.
-   * @api public
-   */
   get stale () {
     return !this.fresh
   },
 
-  /**
-   * Check if the request is idempotent.
-   * @api public
-   */
   get idempotent () {
     return IDEMPOTENT_METHODS.includes(this.method)
   },
 
-  /**
-   * Return the request socket.
-   * @api public
-   */
   get socket () {
     return this.req.socket
   },
@@ -309,7 +241,7 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
    */
   get charset () {
     try {
-      const { parameters } = contentType.parse(this.req)!
+      const { parameters } = contentType.parse(this.req)
       return parameters.charset || ''
     } catch {
       return ''
@@ -349,12 +281,6 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
     return normalized === HTTPS || normalized === HTTP ? normalized : HTTP
   },
 
-  /**
-   * Shorthand for:
-   *
-   *    this.protocol == 'https'
-   * @api public
-   */
   get secure () {
     return this.protocol === HTTPS
   },
@@ -370,7 +296,7 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
    */
   get ips () {
     const proxy = this.app.proxy
-    const val = this.get(this.app.proxyIpHeader)
+    const val = this.get(this.app.proxyIpHeader) as string
     let ips = proxy && val
       ? splitCommaSeparatedValues(val)
       : []
@@ -426,7 +352,6 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
   },
 
   /**
-   * Get accept object.
    * Lazily memoized.
    * @api private
    */
@@ -435,15 +360,11 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
     const headers = this.req.headers
     const cached = this._acceptCache
     if (cached && cached.headers === headers) return cached.negotiator
-    const negotiator = createAccept(this.req)
+    const negotiator = createAccept(this.req as IncomingMessage)
     this._acceptCache = { headers, negotiator }
     return negotiator
   },
 
-  /**
-   * Set accept object.
-   * @api private
-   */
   set accept (obj: createAccept.Accepts | null) {
     this._acceptOverride = obj
     this._acceptCache = undefined
@@ -489,12 +410,12 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
   accepts,
 
   /**
-   * Return accepted encodings or best fit based on `encodings`.
+   * Return the best matching encoding or `false` if none match.
+   * With no arguments, return all accepted encodings in order of preference.
    *
-   * Given `Accept-Encoding: gzip, deflate`
-   * an array sorted by quality is returned:
-   *
-   *     ['gzip', 'deflate']
+   *     // Accept-Encoding: gzip, deflate
+   *     this.acceptsEncodings()
+   *     // => ['gzip', 'deflate', 'identity']
    * @api public
    */
   acceptsEncodings,
@@ -544,9 +465,10 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
    * @api public
    */
   is (type?: string | string[], ...types: string[]) {
-    if (Array.isArray(type)) return typeis(this.req, type)
-    if (type === undefined) return typeis(this.req, types)
-    return typeis(this.req, type, ...types)
+    const req = this.req as IncomingMessage
+    if (Array.isArray(type)) return typeis(req, type)
+    if (type === undefined) return typeis(req, types)
+    return typeis(req, type, ...types)
   },
 
   /**
@@ -582,25 +504,17 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
     switch (name) {
       case REFERER_HEADER:
       case REFERRER_HEADER:
-        return (req.headers.referrer || req.headers.referer || '') as string
+        return req.headers.referrer || req.headers.referer || ''
       default:
-        return (req.headers[name] || '') as string
+        return req.headers[name] || ''
     }
   },
 
-  /**
-   * Inspect implementation.
-   * @api public
-   */
   inspect () {
     if (!this.req) return
     return this.toJSON()
   },
 
-  /**
-   * Return JSON representation.
-   * @api public
-   */
   toJSON () {
     return only(this, REQUEST_JSON_KEYS)
   }
@@ -608,7 +522,11 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
 
 Object.assign(request, { [inspect.custom]: request.inspect })
 
-export = request
+export default request
+
+function parseRequest (req: NodeRequest) {
+  return parse(req as IncomingMessage)!
+}
 
 function getRequestHref (request: KoaRequest, originalUrl: string) {
   // Absolute-form requests already include the protocol and host.
@@ -617,6 +535,7 @@ function getRequestHref (request: KoaRequest, originalUrl: string) {
   return href
 }
 
+function negotiate (method: NegotiationMethod): Negotiate
 function negotiate (method: NegotiationMethod) {
   return function (this: KoaRequest, ...args: NegotiationArgs) {
     const accept = this.accept

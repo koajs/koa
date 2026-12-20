@@ -1,17 +1,17 @@
 import { inspect } from 'node:util'
-import assert = require('node:assert')
-import type { OutgoingHttpHeader } from 'node:http'
+import assert from 'node:assert'
+import type { OutgoingHttpHeader, ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
 import { extname } from 'node:path'
-import { isReadable } from 'node:stream'
-import contentDisposition = require('content-disposition')
-import onFinish = require('on-finished')
-import escape = require('escape-html')
+import { isReadable, type Stream } from 'node:stream'
+import contentDisposition from 'content-disposition'
+import onFinish from 'on-finished'
+import escape from 'escape-html'
 import { is as typeis } from 'type-is'
-import statuses = require('statuses')
-import destroy = require('destroy')
-import encodeUrl = require('encodeurl')
-import vary = require('vary')
+import statuses from 'statuses'
+import destroy from 'destroy'
+import encodeUrl from 'encodeurl'
+import vary from 'vary'
 import { contentType as getType } from 'mime-types'
 
 import {
@@ -23,50 +23,27 @@ import {
 import type { Cleanup, Context, HeaderEntry, HeaderValue, KoaResponse, ResponsePrototype } from './types.js'
 import { getMediaType, isFetchResponse, isReadableStream, isStream, normalizeHeader, only, reportStreamError } from './utils.js'
 
-// Node 18's declarations omit the web streams accepted by isReadable.
-const isWebStreamReadable = isReadable as (stream: ReadableStream | NodeJS.ReadableStream) => boolean
-
 const response: ResponsePrototype & ThisType<KoaResponse> = {
 
-  /**
-   * Return the request socket.
-   * @api public
-   */
   get socket () {
     return this.res.socket
   },
 
-  /**
-   * Return response header.
-   * @api public
-   */
   get header () {
     const { res } = this
     return typeof res.getHeaders === 'function'
       ? res.getHeaders()
-      : res._headers || {} // Node < 7.7
+      : res._headers || {}
   },
 
-  /**
-   * Return response header, alias as response.header
-   * @api public
-   */
   get headers () {
     return this.header
   },
 
-  /**
-   * Get response status code.
-   * @api public
-   */
   get status () {
     return this.res.statusCode
   },
 
-  /**
-   * Set response status code.
-   * @api public
-   */
   set status (code: number) {
     if (this.headerSent) return
 
@@ -82,10 +59,6 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
     this._explicitNullBody = explicitNullBody
   },
 
-  /**
-   * Get response status message
-   * @api public
-   */
   get message (): string | undefined {
     const isHttp2OrLater = this.req?.httpVersionMajor >= HTTP_2
 
@@ -94,19 +67,11 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
     return this.res.statusMessage || statuses.message[this.status]
   },
 
-  /**
-   * Set response status message
-   * @api public
-   */
   set message (msg: string) {
     if (this.req?.httpVersionMajor >= HTTP_2) return
     this.res.statusMessage = msg
   },
 
-  /**
-   * Get response body.
-   * @api public
-   */
   get body () {
     return this._body
   },
@@ -119,30 +84,29 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
     const original = this._body
     this._body = val
 
-    // Keep an explicit length set before the first body (e.g. by koa-send).
     const replaced = original != null && original !== val
-    if (replaced) this.remove(HEADER.contentLength)
+    if (replaced && this._pendingStream) {
+      this._pendingStream.detach()
+      delete this._pendingStream
+    }
 
-    if (val == null) setEmptyBody(this, val)
-    else setBodyHeaders(this, val)
+    if (val == null) {
+      setEmptyBody(this, val)
+    } else {
+      // Keep an explicit length set before the first body (e.g. by koa-send).
+      if (replaced) this.remove(HEADER.contentLength)
+      setBodyHeaders(this, val)
+    }
 
     if (replaced) cleanupPreviousStream(original, val)
   },
 
-  /**
-   * Set Content-Length field to `n`.
-   * @api public
-   */
   set length (n: number) {
     if (!this.has(HEADER.transferEncoding)) {
       this.set(HEADER.contentLength, n)
     }
   },
 
-  /**
-   * Return parsed response Content-Length when present.
-   * @api public
-   */
   get length (): number | undefined {
     if (this.has(HEADER.contentLength)) {
       return Number.parseInt(String(this.get(HEADER.contentLength)), DECIMAL_RADIX) || 0
@@ -157,26 +121,18 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
     return Buffer.byteLength(JSON.stringify(body))
   },
 
-  /**
-   * Check if a header has been written to the socket.
-   * @api public
-   */
   get headerSent () {
     return this.res.headersSent
   },
 
-  /**
-   * Vary on `field`.
-   * @api public
-   */
   vary (field: string | string[]) {
     if (this.headerSent) return
 
-    vary(this.res, field)
+    vary(this.res as ServerResponse, field)
   },
 
   /**
-   * Perform a 302 redirect to `url`.
+   * Redirect to `url`. Keep an existing redirect status or default to 302.
    *
    * Examples:
    *
@@ -186,12 +142,10 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
    */
   redirect (url: string) {
     if (HTTP_URL_PREFIX.test(url)) {
-      // formatting url again avoid security escapes
       url = new URL(url).toString()
     }
     this.set(HEADER.location, encodeUrl(url))
 
-    // status
     if (!statuses.redirect[this.status]) this.status = STATUS.found
 
     const html = this.ctx.accepts(BODY_TYPE.html)
@@ -213,7 +167,6 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
   back (alt?: string) {
     const referrer = this.ctx.get(HEADER.referrer)
     if (referrer && this.ctx.host) {
-      // referrer is an absolute URL, check if it's the same origin
       const ctxUrl = new URL(`${this.ctx.protocol}${PROTOCOL_SEPARATOR}${this.ctx.host}`)
       const url = new URL(referrer, ctxUrl)
       if (url.origin === ctxUrl.origin) {
@@ -222,7 +175,6 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
       }
     }
 
-    // no referrer, use alt or '/'
     this.redirect(alt || DEFAULT_BACK_URL)
   },
 
@@ -274,13 +226,9 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
     this.set(HEADER.lastModified, val.toUTCString())
   },
 
-  /**
-   * Get the Last-Modified date in Date form, if it exists.
-   * @api public
-   */
   get lastModified (): Date | undefined {
     const date = this.get(HEADER.lastModified)
-    if (date) return new Date(date as string | number)
+    if (date) return new Date(date)
   },
 
   /**
@@ -297,12 +245,8 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
     this.set(HEADER.etag, val)
   },
 
-  /**
-   * Get the ETag of a response.
-   * @api public
-   */
   get etag (): string | undefined {
-    return this.get(HEADER.etag) as string | undefined
+    return this.get(HEADER.etag)
   },
 
   /**
@@ -311,7 +255,7 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
    * @api public
    */
   get type () {
-    return getMediaType(this.get(HEADER.contentType) as string | undefined)
+    return getMediaType(this.get(HEADER.contentType))
   },
 
   /**
@@ -344,22 +288,16 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
   },
 
   /**
-   * Returns true if the header identified by name is currently set in the outgoing headers.
-   * The header name matching is case-insensitive.
+   * Check whether a response header is set. Header names are case-insensitive.
    *
-   * Examples:
-   *
-   *     this.has('Content-Type');
-   *     // => true
-   *
-   *     this.get('content-type');
+   *     this.set('Content-Type', 'text/plain')
+   *     this.has('content-type')
    *     // => true
    * @api public
    */
   has (field: string) {
     return typeof this.res.hasHeader === 'function'
       ? this.res.hasHeader(field)
-      // Node < 7.7
       : field.toLowerCase() in this.headers
   },
 
@@ -413,10 +351,6 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
     return this.set(field, values.concat(prev, val))
   },
 
-  /**
-   * Remove header `field`.
-   * @api public
-   */
   remove (field: string) {
     if (this.headerSent) return
 
@@ -424,39 +358,31 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
   },
 
   /**
-   * Checks if the request is writable.
-   * Tests for the existence of the socket
-   * as node sometimes does not set it.
-   * @api private
+   * Return whether the response is still writable.
+   * @api public
    */
   get writable () {
-    // can't write any more after response finished
-    // response.writableEnded is available since Node > 12.9
-    // https://nodejs.org/api/http.html#http_response_writableended
-    // response.finished is undocumented feature of previous Node versions
-    // https://stackoverflow.com/questions/16254385/undocumented-response-finished-in-node-js
     if (this.res.writableEnded || this.res.finished) return false
 
+    const stream = this.req?.httpVersionMajor >= HTTP_2 && this.res.stream
+    if (stream) {
+      const closed = stream.destroyed || stream.closed
+      if (closed) return false
+      const writable = stream.writable || !stream.headersSent
+      return writable
+    }
+
     const socket = this.res.socket
-    // There are already pending outgoing res, but still writable
-    // https://github.com/nodejs/node/blob/v4.4.7/lib/_http_server.js#L486
+    // A queued response can still be writable before it gets a socket.
     if (!socket) return true
     return socket.writable
   },
 
-  /**
-   * Inspect implementation.
-   * @api public
-   */
   inspect () {
     if (!this.res) return
     return { ...this.toJSON(), body: this.body }
   },
 
-  /**
-   * Return JSON representation.
-   * @api public
-   */
   toJSON () {
     return only(this, RESPONSE_JSON_KEYS)
   },
@@ -469,18 +395,15 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
     if (omitLength) this.remove(HEADER.contentLength)
   },
 
-  /**
-   * Flush any set headers and begin the body
-   */
   flushHeaders () {
     this._removeConflictingHeaders()
-    this.res.flushHeaders()
+    if ('flushHeaders' in this.res) this.res.flushHeaders()
   }
 }
 
 Object.assign(response, { [inspect.custom]: response.inspect })
 
-export = response
+export default response
 
 function setEmptyBody (response: KoaResponse, value: null | undefined) {
   const emptyStatus = statuses.empty[response.status]
@@ -509,7 +432,7 @@ function setBodyHeaders (response: KoaResponse, body: unknown) {
     if (needsType) response.type = BODY_TYPE.binary
     response.length = body.length
   } else if (isStream(body)) {
-    onFinish(response.res, destroy.bind(null, body))
+    if (!response._pendingStream) watchStream(response, body)
     if (needsType) response.type = BODY_TYPE.binary
   } else {
     setWebOrJsonBody(response, body, needsType)
@@ -537,16 +460,30 @@ function setFetchResponse (response: KoaResponse, body: Response, needsType: boo
   if (needsType) response.type = BODY_TYPE.binary
 
   const { headers } = body
-  /**
-   * Joining Set-Cookie values breaks cookies containing commas in Expires.
-   * Early Node 18 releases lack getSetCookie().
-   */
+  // Joining Set-Cookie values breaks cookies containing commas in Expires.
   const canSplitCookies = typeof headers.getSetCookie === 'function'
   for (const key of headers.keys()) {
     const splitCookies = canSplitCookies && key === SET_COOKIE_HEADER
     const value = splitCookies ? headers.getSetCookie() : headers.get(key)!
     response.set(key, value)
   }
+}
+
+function watchStream (response: KoaResponse, stream: Stream) {
+  const { ctx } = response
+  const onError = (error: Error) => {
+    if (ctx.respond === false || response.body !== stream) return
+    if (response._pendingStream) response._pendingStream.error = error
+    else reportStreamError(ctx, error)
+  }
+  const detach = () => {
+    stream.off(ERROR_EVENT, onError)
+    stream.off(CLOSE_EVENT, detach)
+  }
+  response._pendingStream = { detach }
+  stream.once(ERROR_EVENT, onError)
+  stream.once(CLOSE_EVENT, detach)
+  onStreamFinish(response, destroy.bind(null, stream))
 }
 
 function cleanupPreviousStream (previous: unknown, next: unknown) {
@@ -558,20 +495,24 @@ function cleanupPreviousStream (previous: unknown, next: unknown) {
 
 function onWebStreamFinish (response: KoaResponse, cleanup: Cleanup) {
   const { req, res } = response
-  const isHttp2Head = req.httpVersionMajor === HTTP_2 && req.method === METHOD.head
-  const stream = isHttp2Head && res.stream
-  if (stream) {
-    const closed = stream.closed || stream.destroyed
-    if (closed) setImmediate(cleanup)
-    else stream.once(CLOSE_EVENT, cleanup)
+  const socket = res.socket === null ? req.socket : null
+  const closed = socket && (res.closed || socket.destroyed)
+  if (!socket) onStreamFinish(response, cleanup)
+  else if (closed) setImmediate(cleanup)
+  else queueStreamCleanup(response, socket, cleanup)
+}
+
+function onStreamFinish (response: KoaResponse, cleanup: Cleanup) {
+  const { req, res } = response
+  const stream = req?.httpVersionMajor === HTTP_2 && res.stream
+  if (!stream) {
+    onFinish(res as ServerResponse, cleanup)
     return
   }
 
-  const socket = res.socket === null ? req.socket : null
-  const closed = socket && (res.closed || socket.destroyed)
-  if (!socket) onFinish(res, cleanup)
-  else if (closed) setImmediate(cleanup)
-  else queueStreamCleanup(response, socket, cleanup)
+  const closed = stream.closed || stream.destroyed
+  if (closed) setImmediate(cleanup)
+  else stream.once(CLOSE_EVENT, cleanup)
 }
 
 function queueStreamCleanup (response: KoaResponse, socket: Socket, cleanup: Cleanup) {
@@ -591,6 +532,6 @@ function queueStreamCleanup (response: KoaResponse, socket: Socket, cleanup: Cle
 function cancelUnusedStream (ctx: Context, stream: ReadableStream | null) {
   const skip = ctx.respond === false || !stream
   if (skip) return
-  const unused = isWebStreamReadable(stream) && !stream.locked
+  const unused = isReadable(stream) && !stream.locked
   if (unused) stream.cancel().catch(err => reportStreamError(ctx, err))
 }

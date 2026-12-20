@@ -36,6 +36,8 @@ jobs:
     - name: Run discovered tests with coverage
       if: matrix.node-version == '26.x'
       run: npm run test:coverage
+    - name: Test the installed package
+      run: npm run test:integration
     - name: Upload coverage to Codecov
       if: matrix.node-version == '26.x'
       uses: codecov/codecov-action@v7
@@ -66,10 +68,10 @@ jobs:
     - name: Install the benchmark harness and baseline
       run: |
         npm ci --ignore-scripts
-        npm ci --prefix .bench-base --omit=dev --ignore-scripts
-        node_modules/.bin/tsc
         if [ -f .bench-base/tsconfig.json ]; then
-          node_modules/.bin/tsc --project .bench-base
+          npm ci --prefix .bench-base --include=dev --ignore-scripts
+        else
+          npm ci --prefix .bench-base --omit=dev --ignore-scripts
         fi
         echo 'BENCH_HARNESS=.' >> "$GITHUB_ENV"
     - name: Install the latest published Koa release

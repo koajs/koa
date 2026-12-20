@@ -1,10 +1,10 @@
 {
   "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "lib",
     "strict": true,
-    "noEmitOnError": true,
-    "module": "Node16",
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "verbatimModuleSyntax": true,
     "target": "ES2022",
     "lib": ["ES2022"],
     "types": ["node"]

@@ -132,7 +132,7 @@ describe('app.response', () => {
     })
 
     const client = request(app.callback())
-    await client.get('/').expect(200, 'null')
+    await client.get('/').expect(200, 'null').expect('Content-Length', '4')
     const head = await client.head('/').expect(200).expect('Content-Length', '4')
     assert(!head.text)
   })
