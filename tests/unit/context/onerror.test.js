@@ -43,6 +43,27 @@ describe('ctx.onerror(err)', () => {
       .expect('Content-Length', '4')
   })
 
+  for (const status of [204, 205, 304]) {
+    it(`should not send a body or body headers for a ${status} error`, async () => {
+      const app = new Koa()
+
+      app.use(ctx => {
+        ctx.body = 'something else'
+        ctx.throw(status, 'boom', { headers: { ETag: '"abc"' } })
+      })
+
+      const res = await request(app.callback())
+        .get('/')
+        .expect(status)
+        .expect('ETag', '"abc"')
+
+      assert.strictEqual(res.text, '')
+      assert.strictEqual(res.headers['content-type'], undefined)
+      assert.strictEqual(res.headers['content-length'], undefined)
+      assert.strictEqual(res.headers['transfer-encoding'], undefined)
+    })
+  }
+
   it('should unset all headers', async () => {
     const app = new Koa()
 
