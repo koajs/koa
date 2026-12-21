@@ -7,6 +7,14 @@ const context = require('../../utils/context')
 const Koa = require('../../..')
 
 describe('ctx.redirect(url)', () => {
+  it('varies on Accept and preserves existing Vary fields', () => {
+    const ctx = context()
+    ctx.vary('Accept-Language')
+    ctx.redirect('/example')
+
+    assert.strictEqual(ctx.response.get('Vary'), 'Accept-Language, Accept')
+  })
+
   it('should redirect to the given url', () => {
     const ctx = context()
     ctx.redirect('http://google.com')
