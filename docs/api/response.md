@@ -399,3 +399,34 @@ ctx.response.etag = crypto.createHash('md5').update(ctx.body).digest('hex');
 ### response.writable
 
   A boolean that indicates whether the response is still writable. 
+
+## Trailers
+
+  Trailer fields are sent after the body. Declare them with the `Trailer`
+  header, then add them with
+  [`ctx.res.addTrailers()`](https://nodejs.org/api/http.html#responseaddtrailersheaders)
+  before the response ends. For a stream body, add them in the stream's `end`
+  handler when their values depend on the whole body:
+
+```js
+app.use(ctx => {
+  const start = performance.now();
+  const stream = fs.createReadStream('report.csv');
+  stream.once('end', () => {
+    const dur = (performance.now() - start).toFixed(1);
+    ctx.res.addTrailers({ 'Server-Timing': `total;dur=${dur}` });
+  });
+  ctx.set('Trailer', 'Server-Timing');
+  ctx.body = stream;
+});
+```
+
+  Over HTTP/1.1, trailers can only follow a chunked body. When a response that
+  declares `Trailer` is sent, Koa sends it chunked and leaves out
+  `Content-Length`. HTTP/2 sends trailers in a final HEADERS frame, so Koa
+  leaves those headers as they are.
+
+  Over HTTP/1, HEAD responses, 1xx statuses, statuses without a body such as
+  204 and 304, and responses to HTTP/1.0 requests can't carry trailers. Koa
+  removes the `Trailer` header from those responses, also when headers are
+  flushed early, and sends them as if it was never set.
