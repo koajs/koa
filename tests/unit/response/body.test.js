@@ -251,6 +251,16 @@ describe('res.body=', () => {
       assert.strictEqual(stream.destroyed, true)
     })
 
+    it('should destroy the original stream when replaced by a Response without a body', () => {
+      const res = response()
+      const stream = new Stream.PassThrough()
+
+      res.body = stream
+      res.body = new Response(null)
+
+      assert.strictEqual(stream.destroyed, true)
+    })
+
     it('should cleanup stream when replaced by object', () => {
       const res = response()
       const stream = new Stream.PassThrough()

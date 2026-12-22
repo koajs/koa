@@ -3,7 +3,7 @@
 const { describe, it } = require('node:test')
 const { EventEmitter } = require('node:events')
 const { ServerResponse } = require('node:http')
-const { PassThrough } = require('node:stream')
+const { PassThrough, Readable } = require('node:stream')
 const { setImmediate: nextTurn } = require('node:timers/promises')
 const request = require('supertest')
 const statuses = require('statuses')
@@ -117,6 +117,25 @@ describe('app.respond', () => {
       assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'content-type'), false)
     })
   })
+
+  function testWrappedBody (type, createBody) {
+    it(`sends a Node stream wrapped in a ${type} by middleware`, async () => {
+      const app = new Koa()
+      app.use(async (ctx, next) => {
+        await next()
+        ctx.body = createBody(Readable.toWeb(ctx.body))
+      })
+      app.use(ctx => {
+        ctx.type = 'text/plain'
+        ctx.body = Readable.from([Buffer.from('hello '), Buffer.from('world')])
+      })
+
+      await request(app.callback()).get('/').expect(200, 'hello world')
+    })
+  }
+
+  testWrappedBody('ReadableStream', stream => stream)
+  testWrappedBody('Response', stream => new Response(stream))
 
   function testUnusedBody (type, createBody) {
     for (const [method, status] of [['head', 200], ['get', 204], ['get', 205], ['get', 304]]) {
