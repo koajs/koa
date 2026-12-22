@@ -118,7 +118,7 @@ describe('app.respond', () => {
     })
   })
 
-  function testWrappedBody (type, createBody) {
+  function testWebBodyReplacement (type, createBody) {
     it(`sends a Node stream wrapped in a ${type} by middleware`, async () => {
       const app = new Koa()
       app.use(async (ctx, next) => {
@@ -132,10 +132,24 @@ describe('app.respond', () => {
 
       await request(app.callback()).get('/').expect(200, 'hello world')
     })
+
+    it(`destroys the previous Node stream after sending an unrelated ${type}`, async () => {
+      const app = new Koa()
+      const source = new PassThrough()
+      app.use(ctx => {
+        ctx.type = 'text/plain'
+        ctx.body = source
+        ctx.body = createBody(new Blob(['replacement']).stream())
+        assert.strictEqual(source.destroyed, false)
+      })
+
+      await request(app.callback()).get('/').expect(200, 'replacement')
+      assert.strictEqual(source.destroyed, true)
+    })
   }
 
-  testWrappedBody('ReadableStream', stream => stream)
-  testWrappedBody('Response', stream => new Response(stream))
+  testWebBodyReplacement('ReadableStream', stream => stream)
+  testWebBodyReplacement('Response', stream => new Response(stream))
 
   function testUnusedBody (type, createBody) {
     for (const [method, status] of [['head', 200], ['get', 204], ['get', 205], ['get', 304]]) {
