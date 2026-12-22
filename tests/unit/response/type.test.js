@@ -67,6 +67,14 @@ describe('ctx.type', () => {
     })
   })
 
+  describe('with whitespace before the parameters', () => {
+    it('should return the mime without the whitespace', () => {
+      const ctx = context()
+      ctx.set('Content-Type', 'text/html ; charset=utf-8')
+      assert.strictEqual(ctx.type, 'text/html')
+    })
+  })
+
   describe('when setting to +json content type', () => {
     it('should set the content type to json', () => {
       const ctx = context()
