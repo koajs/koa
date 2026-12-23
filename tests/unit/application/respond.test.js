@@ -3,7 +3,7 @@
 const { describe, it } = require('node:test')
 const { EventEmitter } = require('node:events')
 const { ServerResponse } = require('node:http')
-const { PassThrough } = require('node:stream')
+const { PassThrough, Readable } = require('node:stream')
 const { setImmediate: nextTurn } = require('node:timers/promises')
 const request = require('supertest')
 const statuses = require('statuses')
@@ -1096,6 +1096,63 @@ describe('app.respond', () => {
 
       await new Promise(resolve => setTimeout(resolve, 50))
       assert(errorCaught, 'Error should have been caught')
+    })
+
+    it('should respond with an error when the stream fails before sending data', async () => {
+      const app = new Koa()
+      const errors = []
+      app.on('error', err => errors.push(err.code))
+
+      app.use(ctx => {
+        ctx.type = 'png'
+        ctx.body = fs.createReadStream('does not exist')
+      })
+
+      await request(app.callback())
+        .get('/')
+        .expect('content-type', 'text/plain; charset=utf-8')
+        .expect(500, 'Internal Server Error')
+
+      assert.deepStrictEqual(errors, ['ENOENT'])
+    })
+
+    it('should respond with an error when the ReadableStream fails before sending data', async () => {
+      const app = new Koa()
+      const errors = []
+      app.on('error', err => errors.push(err.message))
+
+      app.use(ctx => {
+        ctx.body = new ReadableStream({
+          start (controller) {
+            controller.error(new Error('readable stream error'))
+          }
+        })
+      })
+
+      await request(app.callback())
+        .get('/')
+        .expect(500, 'Internal Server Error')
+
+      assert.deepStrictEqual(errors, ['readable stream error'])
+    })
+
+    it('should abort the response and report the error once when the stream fails after sending data', async () => {
+      const app = new Koa()
+      const errors = []
+      app.on('error', err => errors.push(err.message))
+
+      app.use(ctx => {
+        ctx.body = Readable.from((async function * () {
+          yield 'data'
+          await nextTurn()
+          throw new Error('stream error')
+        })())
+      })
+
+      await assert.rejects(request(app.callback()).get('/'), { message: 'aborted' })
+      await nextTurn()
+
+      assert.deepStrictEqual(errors, ['stream error'])
     })
 
     it('should cleanup streams on client abort', async () => {
