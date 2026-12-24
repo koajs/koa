@@ -1299,6 +1299,17 @@ describe('app.respond', () => {
   })
 
   describe('with explicit null body', () => {
+    it('should restore the default status body after assigning undefined', async () => {
+      const app = new Koa()
+      app.use(ctx => {
+        ctx.body = null
+        ctx.body = undefined
+        ctx.status = 404
+      })
+
+      return request(app.callback()).get('/').expect(404, 'Not Found')
+    })
+
     it('should preserve given status', async () => {
       const app = new Koa()
 
