@@ -33,4 +33,35 @@ describe('res.lastModified', () => {
       assert.strictEqual(res.lastModified, undefined)
     })
   })
+
+  describe('when set to an invalid date', () => {
+    it('should remove the header instead of sending "Invalid Date"', () => {
+      const res = response()
+      res.lastModified = new Date(0)
+      res.lastModified = 'not-a-date'
+      assert.strictEqual(res.header['last-modified'], undefined)
+      assert.strictEqual(res.lastModified, undefined)
+    })
+
+    it('should remove the header for an invalid Date object', () => {
+      const res = response()
+      res.lastModified = new Date(NaN)
+      assert.strictEqual(res.header['last-modified'], undefined)
+    })
+
+    it('should remove the header for null', () => {
+      const res = response()
+      res.lastModified = new Date(0)
+      res.lastModified = null
+      assert.strictEqual(res.header['last-modified'], undefined)
+    })
+  })
+
+  describe('when the header holds an invalid date', () => {
+    it('should get undefined', () => {
+      const res = response()
+      res.set('Last-Modified', 'not-a-date')
+      assert.strictEqual(res.lastModified, undefined)
+    })
+  })
 })
