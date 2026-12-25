@@ -63,7 +63,7 @@
     "snazzy": "^9.0.0",
     "standard": "^17.1.2",
     "supertest": "^7.1.1",
-    "tinybench": "6.2.5"
+    "tinybench": "6.2.6"
   },
   "engines": {
     "node": ">= 18"
