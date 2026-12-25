@@ -45,7 +45,21 @@ describe('res.lastModified', () => {
 
     it('should remove the header for an invalid Date object', () => {
       const res = response()
+      res.lastModified = new Date(0)
       res.lastModified = new Date(NaN)
+      assert.strictEqual(res.header['last-modified'], undefined)
+    })
+
+    it('should not be fooled by an overridden getTime', () => {
+      const res = response()
+      const valid = new Date(0)
+      valid.getTime = () => { throw new Error('overridden') }
+      res.lastModified = valid
+      assert.strictEqual(res.header['last-modified'], new Date(0).toUTCString())
+
+      const invalid = new Date(NaN)
+      invalid.getTime = () => 0
+      res.lastModified = invalid
       assert.strictEqual(res.header['last-modified'], undefined)
     })
 
