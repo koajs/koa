@@ -33,4 +33,49 @@ describe('res.lastModified', () => {
       assert.strictEqual(res.lastModified, undefined)
     })
   })
+
+  describe('when set to an invalid date', () => {
+    it('should remove the header instead of sending "Invalid Date"', () => {
+      const res = response()
+      res.lastModified = new Date(0)
+      res.lastModified = 'not-a-date'
+      assert.strictEqual(res.header['last-modified'], undefined)
+      assert.strictEqual(res.lastModified, undefined)
+    })
+
+    it('should remove the header for an invalid Date object', () => {
+      const res = response()
+      res.lastModified = new Date(0)
+      res.lastModified = new Date(NaN)
+      assert.strictEqual(res.header['last-modified'], undefined)
+    })
+
+    it('should not be fooled by an overridden getTime', () => {
+      const res = response()
+      const valid = new Date(0)
+      valid.getTime = () => { throw new Error('overridden') }
+      res.lastModified = valid
+      assert.strictEqual(res.header['last-modified'], new Date(0).toUTCString())
+
+      const invalid = new Date(NaN)
+      invalid.getTime = () => 0
+      res.lastModified = invalid
+      assert.strictEqual(res.header['last-modified'], undefined)
+    })
+
+    it('should remove the header for null', () => {
+      const res = response()
+      res.lastModified = new Date(0)
+      res.lastModified = null
+      assert.strictEqual(res.header['last-modified'], undefined)
+    })
+  })
+
+  describe('when the header holds an invalid date', () => {
+    it('should get undefined', () => {
+      const res = response()
+      res.set('Last-Modified', 'not-a-date')
+      assert.strictEqual(res.lastModified, undefined)
+    })
+  })
 })
