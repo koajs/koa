@@ -432,6 +432,35 @@ describe('res.body=', () => {
       res.body = new Response('hello world', { headers: { 'Content-Length': '11' } })
       assert.strictEqual(11, res.length)
     })
+
+    for (const status of [204, 205, 304]) {
+      it(`should not set Content-Type or keep content headers for ${status} Response`, () => {
+        const res = response()
+        res.body = new Response(null, { status, headers: { 'x-foo': 'bar' } })
+        assert.strictEqual(res.status, status)
+        assert.strictEqual(res.body, null)
+        assert.strictEqual(res.type, '')
+        assert.strictEqual(res.header['content-type'], undefined)
+        assert.strictEqual(res.header['x-foo'], 'bar')
+
+        const withContentHeaders = response()
+        withContentHeaders.body = new Response(null, {
+          status,
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': '5',
+            'Transfer-Encoding': 'chunked',
+            ETag: '"v1"'
+          }
+        })
+        assert.strictEqual(withContentHeaders.status, status)
+        assert.strictEqual(withContentHeaders.body, null)
+        assert.strictEqual(withContentHeaders.header['content-type'], undefined)
+        assert.strictEqual(withContentHeaders.header['content-length'], undefined)
+        assert.strictEqual(withContentHeaders.header['transfer-encoding'], undefined)
+        assert.strictEqual(withContentHeaders.header.etag, '"v1"')
+      })
+    }
   })
 
   describe('when null replaces a JSON body', () => {
