@@ -1,162 +1,95 @@
-'use strict'
+import { inspect } from 'node:util'
+import { isIP } from 'node:net'
+import { URL, format as stringify } from 'node:url'
+import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from 'node:http'
+import createAccept from 'accepts'
+import contentType from 'content-type'
+import parse from 'parseurl'
+import typeis from 'type-is'
+import fresh from 'fresh'
 
-/**
- * Module dependencies.
- */
+import {
+  DECIMAL_RADIX, DOMAIN_SEPARATOR, HEADER, HEADER_LIST_SEPARATOR, HOST_PORT_SEPARATOR,
+  HOST_USERINFO_SEPARATOR, HTTP, HTTPS, HTTP_2, HTTP_ORIGIN_PREFIX, HTTP_URL_PREFIX,
+  IDEMPOTENT_METHODS, INVALID_IPV6_HOST_CHARACTERS, IP, IPV6_OPEN_BRACKET, METHOD,
+  PROTOCOL_SEPARATOR, QUERY_PREFIX, REFERER_HEADER, REFERRER_HEADER, REQUEST_JSON_KEYS,
+  STATUS, VALID_CONTENT_LENGTH
+} from './constants.js'
+import { parse as parseQuery, stringify as stringifyQuery } from './search-params.js'
+import type { KoaRequest, Negotiate, NegotiationArgs, NegotiationMethod, NodeRequest, ParsedQuery, QueryInput, RequestPrototype } from './types.js'
+import { getMediaType, only } from './utils.js'
 
-const URL = require('url').URL
-const net = require('net')
-const accepts = require('accepts')
-const contentType = require('content-type')
-const stringify = require('url').format
-const parse = require('parseurl')
-const sp = require('./search-params.js')
+const accepts = negotiate('types')
+const acceptsEncodings = negotiate('encodings')
+const acceptsCharsets = negotiate('charsets')
+const acceptsLanguages = negotiate('languages')
 
-const typeis = require('type-is')
-const fresh = require('fresh')
-const only = require('./only.js')
-const util = require('util')
-
-const IP = Symbol('context#ip')
-const HTTP_URL_PREFIX = /^https?:\/\//i
-const INVALID_IPV6_HOST_CHARACTERS = /[/?#\\\s]/
-const VALID_CONTENT_LENGTH = /^[ \t]*\d+[ \t]*$/
-
-/**
- * Prototype.
- */
-
-module.exports = {
-
-  /**
-   * Return request header.
-   *
-   * @return {Object}
-   * @api public
-   */
+const request: RequestPrototype & ThisType<KoaRequest> = {
 
   get header () {
     return this.req.headers
   },
 
-  /**
-   * Set request header.
-   *
-   * @api public
-   */
-
-  set header (val) {
-    this.req.headers = val
+  set header (val: IncomingHttpHeaders) {
+    this.headers = val
   },
-
-  /**
-   * Return request header, alias as request.header
-   *
-   * @return {Object}
-   * @api public
-   */
 
   get headers () {
     return this.req.headers
   },
 
-  /**
-   * Set request header, alias as request.header
-   *
-   * @api public
-   */
+  set headers (val: IncomingHttpHeaders) {
+    const { req } = this
+    if (!('stream' in req)) {
+      req.headers = val
+      return
+    }
 
-  set headers (val) {
-    this.req.headers = val
+    // HTTP/2 exposes a getter-only map that also stores :method and :path.
+    const headers = req.headers
+    if (headers === val) return
+    Object.keys(headers).forEach(name => {
+      if (!name.startsWith(':')) delete headers[name]
+    })
+    Object.assign(headers, val)
+    delete this._acceptCache
   },
-
-  /**
-   * Get request URL.
-   *
-   * @return {String}
-   * @api public
-   */
 
   get url () {
-    return this.req.url
+    return this.req.url!
   },
 
-  /**
-   * Set request URL.
-   *
-   * @api public
-   */
-
-  set url (val) {
+  set url (val: string) {
     this.req.url = val
   },
-
-  /**
-   * Get the origin header.
-   *
-   * @return {String}
-   * @api public
-   */
 
   get origin () {
     return this.req.headers.origin || null
   },
 
-  /**
-   * Get full request URL.
-   *
-   * @return {String}
-   * @api public
-   */
-
   get href () {
-    // support: `GET http://example.com/foo`
-    if (HTTP_URL_PREFIX.test(this.originalUrl)) return this.originalUrl
-    return this.protocol + '://' + this.host + this.originalUrl
+    const href = getRequestHref(this, this.originalUrl)
+    return href
   },
-
-  /**
-   * Get request method.
-   *
-   * @return {String}
-   * @api public
-   */
 
   get method () {
-    return this.req.method
+    return this.req.method!
   },
 
-  /**
-   * Set request method.
-   *
-   * @param {String} val
-   * @api public
-   */
-
-  set method (val) {
-    this.req.method = val
+  set method (val: string) {
+    Reflect.set(this.req, 'method', val)
   },
 
-  /**
-   * Get request pathname.
-   *
-   * @return {String}
-   * @api public
-   */
-
-  get path () {
-    return parse(this.req).pathname
+  get path (): string | null {
+    return parseRequest(this.req).pathname
   },
 
   /**
    * Set pathname, retaining the query string when present.
-   *
-   * @param {String} path
    * @api public
    */
-
-  set path (path) {
-    const url = parse(this.req)
+  set path (path: string) {
+    const url = parseRequest(this.req)
     if (url.pathname === path) return
 
     url.pathname = path
@@ -165,52 +98,24 @@ module.exports = {
     this.url = stringify(url)
   },
 
-  /**
-   * Get parsed query string.
-   *
-   * @return {Object}
-   * @api public
-   */
-
-  get query () {
+  get query (): ParsedQuery {
     const str = this.querystring
-    const c = this._querycache = this._querycache || Object.create(null)
-    return c[str] || (c[str] = sp.parse(str))
+    const c: Record<string, ParsedQuery> = this._querycache ??= Object.create(null)
+    return c[str] || (c[str] = parseQuery(str))
   },
 
-  /**
-   * Set query string as an object.
-   *
-   * @param {Object} obj
-   * @api public
-   */
-
-  set query (obj) {
-    this.querystring = sp.stringify(obj)
+  set query (obj: QueryInput) {
+    this.querystring = stringifyQuery(obj)
   },
-
-  /**
-   * Get query string.
-   *
-   * @return {String}
-   * @api public
-   */
 
   get querystring () {
     if (!this.req) return ''
-    return parse(this.req).query || ''
+    return (parseRequest(this.req).query || '') as string
   },
 
-  /**
-   * Set query string.
-   *
-   * @param {String} str
-   * @api public
-   */
-
-  set querystring (str) {
-    const url = parse(this.req)
-    if (url.search === (str === '' ? null : `?${str}`)) return
+  set querystring (str: string) {
+    const url = parseRequest(this.req)
+    if (url.search === (str === '' ? null : `${QUERY_PREFIX}${str}`)) return
 
     url.search = str
     url.path = null
@@ -220,25 +125,14 @@ module.exports = {
   /**
    * Get the search string. Same as the query string
    * except it includes the leading ?.
-   *
-   * @return {String}
    * @api public
    */
-
   get search () {
     if (!this.querystring) return ''
-    return `?${this.querystring}`
+    return `${QUERY_PREFIX}${this.querystring}`
   },
 
-  /**
-   * Set the search string. Same as
-   * request.querystring= but included for ubiquity.
-   *
-   * @param {String} str
-   * @api public
-   */
-
-  set search (str) {
+  set search (str: string) {
     this.querystring = str
   },
 
@@ -247,25 +141,23 @@ module.exports = {
    * and support X-Forwarded-Host when a
    * proxy is enabled.
    *
-   * @return {String} hostname:port
+   * @return hostname:port
    * @api public
    */
-
   get host () {
     const proxy = this.app.proxy
-    let host = proxy && this.get('X-Forwarded-Host')
+    let host = proxy && this.get(HEADER.forwardedHost)
     if (!host) {
-      if (this.req.httpVersionMajor >= 2) host = this.get(':authority')
-      if (!host) host = this.get('Host')
+      if (this.req.httpVersionMajor >= HTTP_2) host = this.get(HEADER.authority)
+      if (!host) host = this.get(HEADER.host)
     }
     if (!host) return ''
     host = splitCommaSeparatedValues(host, 1)[0]
     // Host header may contain userinfo (e.g., "user@host") which is invalid per RFC 7230.
-    // Use URL parser to correctly extract the host portion.
-    if (host.includes('@')) {
+    if (host.includes(HOST_USERINFO_SEPARATOR)) {
       try {
-        host = new URL(`http://${host}`).host
-      } catch (e) {
+        host = new URL(`${HTTP_ORIGIN_PREFIX}${host}`).host
+      } catch {
         return ''
       }
     }
@@ -277,102 +169,67 @@ module.exports = {
    * and support X-Forwarded-Host when a
    * proxy is enabled.
    *
-   * @return {String} hostname
+   * @return hostname
    * @api public
    */
-
   get hostname () {
     const host = this.host
     if (!host) return ''
-    const isIPv6 = host[0] === '['
+    const isIPv6 = host[0] === IPV6_OPEN_BRACKET
     const hasInvalidIPv6Characters = isIPv6 && INVALID_IPV6_HOST_CHARACTERS.test(host)
     if (hasInvalidIPv6Characters) return ''
     try {
-      if (isIPv6) return new URL(`http://${host}`).hostname // IPv6
-      return host.split(':', 1)[0]
+      if (isIPv6) return new URL(`${HTTP_ORIGIN_PREFIX}${host}`).hostname
+      return host.split(HOST_PORT_SEPARATOR, 1)[0]
     } catch {
       return ''
     }
   },
 
   /**
-   * Get WHATWG parsed URL.
-   * Lazily memoized.
-   *
-   * @return {URL|Object}
+   * Cache the parsed URL on first access. If parsing fails, cache an empty
+   * object with no prototype.
    * @api public
    */
-
   get URL () {
-    /* istanbul ignore else */
-    if (!this.memoizedURL) {
-      const originalUrl = this.originalUrl || '' // avoid undefined in template string
-      try {
-        this.memoizedURL = HTTP_URL_PREFIX.test(originalUrl)
-          ? new URL(originalUrl)
-          : new URL(`${this.protocol}://${this.host}${originalUrl}`)
-      } catch (err) {
-        this.memoizedURL = Object.create(null)
-      }
+    const cached = this.memoizedURL
+    if (cached) return cached
+    try {
+      const href = getRequestHref(this, this.originalUrl || '')
+      this.memoizedURL = new URL(href)
+    } catch {
+      this.memoizedURL = Object.create(null)
     }
-    return this.memoizedURL
+    return this.memoizedURL!
   },
 
   /**
    * Check if the request is fresh, aka
    * Last-Modified and/or the ETag
    * still match.
-   *
-   * @return {Boolean}
    * @api public
    */
-
   get fresh () {
     const method = this.method
-    const s = this.ctx.status
+    const status = this.ctx.status
 
-    // GET or HEAD for weak freshness validation only
-    if (method !== 'GET' && method !== 'HEAD') return false
+    if (method !== METHOD.get && method !== METHOD.head) return false
 
-    // 2xx or 304 as per rfc2616 14.26
-    if ((s >= 200 && s < 300) || s === 304) {
-      return fresh(this.header, this.response.header)
+    if ((status >= STATUS.ok && status < STATUS.multipleChoices) || status === STATUS.notModified) {
+      const validators: Pick<OutgoingHttpHeaders, 'etag' | 'last-modified'> = this.response.header
+      return fresh(this.header, validators)
     }
 
     return false
   },
 
-  /**
-   * Check if the request is stale, aka
-   * "Last-Modified" and / or the "ETag" for the
-   * resource has changed.
-   *
-   * @return {Boolean}
-   * @api public
-   */
-
   get stale () {
     return !this.fresh
   },
 
-  /**
-   * Check if the request is idempotent.
-   *
-   * @return {Boolean}
-   * @api public
-   */
-
   get idempotent () {
-    const methods = ['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS', 'TRACE']
-    return !!~methods.indexOf(this.method)
+    return IDEMPOTENT_METHODS.includes(this.method)
   },
-
-  /**
-   * Return the request socket.
-   *
-   * @return {Connection}
-   * @api public
-   */
 
   get socket () {
     return this.req.socket
@@ -380,16 +237,13 @@ module.exports = {
 
   /**
    * Get the request charset, or an empty string when unavailable.
-   *
-   * @return {String}
    * @api public
    */
-
   get charset () {
     try {
       const { parameters } = contentType.parse(this.req)
       return parameters.charset || ''
-    } catch (e) {
+    } catch {
       return ''
     }
   },
@@ -397,15 +251,12 @@ module.exports = {
   /**
    * Return parsed Content-Length when present and valid.
    * Absent or invalid values return undefined.
-   *
-   * @return {Number|void}
    * @api public
    */
-
   get length () {
-    const len = this.get('Content-Length')
+    const len = this.get(HEADER.contentLength)
     if (len === '') return
-    return VALID_CONTENT_LENGTH.test(String(len)) ? Number.parseInt(len, 10) : undefined
+    return VALID_CONTENT_LENGTH.test(String(len)) ? Number.parseInt(len, DECIMAL_RADIX) : undefined
   },
 
   /**
@@ -415,35 +266,23 @@ module.exports = {
    * field will be trusted. If you're running behind
    * a reverse proxy that supplies https for you this
    * may be enabled.
-   *
-   * @return {String}
    * @api public
    */
-
   get protocol () {
-    if (this.socket.encrypted) return 'https'
-    if (!this.app.proxy) return 'http'
-    const proto = this.get('X-Forwarded-Proto')
-    if (!proto) return 'http'
+    if (this.socket.encrypted) return HTTPS
+    if (!this.app.proxy) return HTTP
+    const proto = this.get(HEADER.forwardedProto)
+    if (!proto) return HTTP
     // Empty list elements are ignored, so ", https" still means https.
     // Anything other than http or https is not a protocol this getter
     // can return, and passing it through breaks href and URL.
     const forwarded = splitCommaSeparatedValues(proto).find(value => value)
     const normalized = forwarded && forwarded.toLowerCase()
-    return normalized === 'https' || normalized === 'http' ? normalized : 'http'
+    return normalized === HTTPS || normalized === HTTP ? normalized : HTTP
   },
 
-  /**
-   * Shorthand for:
-   *
-   *    this.protocol == 'https'
-   *
-   * @return {Boolean}
-   * @api public
-   */
-
   get secure () {
-    return this.protocol === 'https'
+    return this.protocol === HTTPS
   },
 
   /**
@@ -453,14 +292,11 @@ module.exports = {
    * For example if the value was "client, proxy1, proxy2"
    * you would receive the array `["client", "proxy1", "proxy2"]`
    * where "proxy2" is the furthest down-stream.
-   *
-   * @return {Array}
    * @api public
    */
-
   get ips () {
     const proxy = this.app.proxy
-    const val = this.get(this.app.proxyIpHeader)
+    const val = this.get(this.app.proxyIpHeader) as string
     let ips = proxy && val
       ? splitCommaSeparatedValues(val)
       : []
@@ -474,11 +310,8 @@ module.exports = {
    * Return request's remote address
    * When `app.proxy` is `true`, parse
    * the "X-Forwarded-For" ip address list and return the first one
-   *
-   * @return {String}
    * @api public
    */
-
   get ip () {
     if (!this[IP]) {
       this[IP] = this.ips[0] || this.socket.remoteAddress || ''
@@ -486,7 +319,7 @@ module.exports = {
     return this[IP]
   },
 
-  set ip (_ip) {
+  set ip (_ip: string) {
     this[IP] = _ip
   },
 
@@ -501,52 +334,38 @@ module.exports = {
    * If `app.subdomainOffset` is not set, this.subdomains is
    * `["ferrets", "tobi"]`.
    * If `app.subdomainOffset` is 3, this.subdomains is `["tobi"]`.
-   *
-   * @return {Array}
    * @api public
    */
-
   get subdomains () {
     const offset = this.app.subdomainOffset
     const hostname = this.hostname
-    const domain = hostname.endsWith('.') ? hostname.slice(0, -1) : hostname
+    const domain = hostname.endsWith(DOMAIN_SEPARATOR) ? hostname.slice(0, -1) : hostname
     if (!domain) return []
-    const isIPv6 = domain[0] === '['
+    const isIPv6 = domain[0] === IPV6_OPEN_BRACKET
     const ip = isIPv6 ? domain.slice(1, -1) : domain
-    if (net.isIP(ip)) return []
+    if (isIP(ip)) return []
     const subdomains = domain
-      .split('.')
+      .split(DOMAIN_SEPARATOR)
       .reverse()
       .slice(offset)
     return subdomains
   },
 
   /**
-   * Get accept object.
    * Lazily memoized.
-   *
-   * @return {Object}
    * @api private
    */
-
-  get accept () {
+  get accept (): createAccept.Accepts {
     if (this._acceptOverride) return this._acceptOverride
     const headers = this.req.headers
     const cached = this._acceptCache
     if (cached && cached.headers === headers) return cached.negotiator
-    const negotiator = accepts(this.req)
+    const negotiator = createAccept(this.req as IncomingMessage)
     this._acceptCache = { headers, negotiator }
     return negotiator
   },
 
-  /**
-   * Set accept object.
-   *
-   * @param {Object} obj
-   * @api private
-   */
-
-  set accept (obj) {
+  set accept (obj: createAccept.Accepts | null) {
     this._acceptOverride = obj
     this._acceptCache = undefined
   },
@@ -586,32 +405,20 @@ module.exports = {
    *     this.accepts(['html', 'json']);
    *     this.accepts('html', 'json');
    *     // => "json"
-   *
-   * @param {String|Array} type(s)...
-   * @return {String|Array|false}
    * @api public
    */
-
-  accepts (...args) {
-    return this.accept.types(...args)
-  },
+  accepts,
 
   /**
-   * Return accepted encodings or best fit based on `encodings`.
+   * Return the best matching encoding or `false` if none match.
+   * With no arguments, return all accepted encodings in order of preference.
    *
-   * Given `Accept-Encoding: gzip, deflate`
-   * an array sorted by quality is returned:
-   *
-   *     ['gzip', 'deflate']
-   *
-   * @param {String|Array} encoding(s)...
-   * @return {String|Array}
+   *     // Accept-Encoding: gzip, deflate
+   *     this.acceptsEncodings()
+   *     // => ['gzip', 'deflate', 'identity']
    * @api public
    */
-
-  acceptsEncodings (...args) {
-    return this.accept.encodings(...args)
-  },
+  acceptsEncodings,
 
   /**
    * Return accepted charsets or best fit based on `charsets`.
@@ -620,15 +427,9 @@ module.exports = {
    * an array sorted by quality is returned:
    *
    *     ['utf-8', 'utf-7', 'iso-8859-1']
-   *
-   * @param {String|Array} charset(s)...
-   * @return {String|Array}
    * @api public
    */
-
-  acceptsCharsets (...args) {
-    return this.accept.charsets(...args)
-  },
+  acceptsCharsets,
 
   /**
    * Return accepted languages or best fit based on `langs`.
@@ -637,15 +438,9 @@ module.exports = {
    * an array sorted by quality is returned:
    *
    *     ['es', 'pt', 'en']
-   *
-   * @param {String|Array} lang(s)...
-   * @return {Array|String}
    * @api public
    */
-
-  acceptsLanguages (...args) {
-    return this.accept.languages(...args)
-  },
+  acceptsLanguages,
 
   /**
    * Check if the incoming request contains the "Content-Type"
@@ -667,29 +462,22 @@ module.exports = {
    *     this.is('html', 'application/*'); // => 'application/json'
    *
    *     this.is('html'); // => false
-   *
-   * @param {String|String[]} [type]
-   * @param {String[]} [types]
-   * @return {String|false|null}
    * @api public
    */
-
-  is (type, ...types) {
-    return typeis(this.req, type, ...types)
+  is (type?: string | string[], ...types: string[]) {
+    const req = this.req as IncomingMessage
+    if (Array.isArray(type)) return typeis(req, type)
+    if (type === undefined) return typeis(req, types)
+    return typeis(req, type, ...types)
   },
 
   /**
    * Return the request mime type void of
    * parameters such as "charset".
-   *
-   * @return {String}
    * @api public
    */
-
   get type () {
-    const type = this.get('Content-Type')
-    if (!type) return ''
-    return type.split(';')[0]
+    return getMediaType(this.get(HEADER.contentType))
   },
 
   /**
@@ -708,71 +496,67 @@ module.exports = {
    *
    *     this.get('Something');
    *     // => ''
-   *
-   * @param {String} field
-   * @return {String}
    * @api public
    */
-
-  get (field) {
+  get (field: string) {
     const req = this.req
-    switch (field = field.toLowerCase()) {
-      case 'referer':
-      case 'referrer':
+    const name = field.toLowerCase()
+    switch (name) {
+      case REFERER_HEADER:
+      case REFERRER_HEADER:
         return req.headers.referrer || req.headers.referer || ''
       default:
-        return req.headers[field] || ''
+        return req.headers[name] || ''
     }
   },
-
-  /**
-   * Inspect implementation.
-   *
-   * @return {Object}
-   * @api public
-   */
 
   inspect () {
     if (!this.req) return
     return this.toJSON()
   },
 
-  /**
-   * Return JSON representation.
-   *
-   * @return {Object}
-   * @api public
-   */
-
   toJSON () {
-    return only(this, [
-      'method',
-      'url',
-      'header'
-    ])
+    return only(this, REQUEST_JSON_KEYS)
   }
 }
 
-/**
- * Custom inspection implementation for newer Node.js versions.
- *
- * @return {Object}
- * @api public
- */
+Object.assign(request, { [inspect.custom]: request.inspect })
 
-/* istanbul ignore else */
-if (util.inspect.custom) {
-  module.exports[util.inspect.custom] = module.exports.inspect
+export default request
+
+function parseRequest (req: NodeRequest) {
+  return parse(req as IncomingMessage)!
+}
+
+function getRequestHref (request: KoaRequest, originalUrl: string) {
+  // Absolute-form requests already include the protocol and host.
+  if (HTTP_URL_PREFIX.test(originalUrl)) return originalUrl
+  const href = request.protocol + PROTOCOL_SEPARATOR + request.host + originalUrl
+  return href
+}
+
+function negotiate (method: NegotiationMethod): Negotiate
+function negotiate (method: NegotiationMethod) {
+  return function (this: KoaRequest, ...args: NegotiationArgs) {
+    const accept = this.accept
+    const result = isNegotiationList(args) ? accept[method](args[0]) : accept[method](...args)
+    return result
+  }
+}
+
+function isNegotiationList (args: NegotiationArgs): args is [string[]] {
+  const isList = Array.isArray(args[0])
+  return isList
 }
 
 /**
  * Split a comma-separated value string into an array of values, with an optional limit.
  * All the values are trimmed of whitespace.
  *
- * @param {string} value - The comma-separated value string to split.
- * @param {number} [limit] - The maximum number of values to return.
- * @returns {string[]} An array of values from the comma-separated string.
+ * @param value - The comma-separated value string to split.
+ * @param [limit] - The maximum number of values to return.
+ * @returns An array of values from the comma-separated string.
  */
-function splitCommaSeparatedValues (value, limit) {
-  return value.split(',', limit).map(v => v.trim())
+function splitCommaSeparatedValues (value: string, limit?: number) {
+  return value.split(HEADER_LIST_SEPARATOR, limit).map(v => v.trim())
 }

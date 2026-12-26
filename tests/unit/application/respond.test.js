@@ -1,7 +1,7 @@
 'use strict'
 
 const { describe, it } = require('node:test')
-const { EventEmitter } = require('node:events')
+const { EventEmitter, once } = require('node:events')
 const { ServerResponse } = require('node:http')
 const { PassThrough } = require('node:stream')
 const { setImmediate: nextTurn } = require('node:timers/promises')
@@ -1024,31 +1024,104 @@ describe('app.respond', () => {
   })
 
   describe('when using pipeline for streams', () => {
-    it('should handle stream errors when error listener exists', async () => {
+    it('lets middleware recover from a failed file open', async () => {
       const app = new Koa()
-      const PassThrough = require('stream').PassThrough
-
-      let errorCaught = false
-      app.once('error', err => {
-        assert(err.message === 'stream error')
-        errorCaught = true
+      const errors = []
+      app.on('error', err => errors.push(err))
+      app.use(async ctx => {
+        ctx.body = fs.createReadStream('does not exist')
+        try {
+          await once(ctx.body, 'open')
+        } catch (err) {
+          if (err.code !== 'ENOENT') throw err
+          ctx.status = 404
+          ctx.type = 'text'
+          ctx.body = 'missing'
+        }
       })
+
+      await request(app.callback()).get('/').expect(404, 'missing')
+      assert.deepEqual(errors, [])
+    })
+
+    it('keeps a fallback chosen by an earlier stream error listener', async () => {
+      const app = new Koa()
+      const errors = []
+      app.on('error', err => errors.push(err))
+      app.use(ctx => {
+        const stream = new PassThrough()
+        stream.once('error', () => {
+          ctx.type = 'text'
+          ctx.body = 'fallback'
+        })
+        ctx.body = stream
+        stream.emit('error', new Error('failed'))
+      })
+
+      await request(app.callback()).get('/').expect(200, 'fallback')
+      assert.deepEqual(errors, [])
+    })
+
+    it('reports a stream failure once when middleware rejects with the same error', async () => {
+      const app = new Koa()
+      const errors = []
+      app.on('error', err => errors.push(err))
+      app.use(ctx => {
+        ctx.body = fs.createReadStream('does not exist')
+        return once(ctx.body, 'open')
+      })
+
+      await request(app.callback()).get('/').expect(500, 'Internal Server Error')
+      assert.deepEqual(errors.map(err => err.code), ['ENOENT'])
+    })
+
+    it('reports an unhandled stream error once after middleware finishes', async () => {
+      const app = new Koa()
+      const error = new Error('before piping')
+      const errors = []
+      app.on('error', err => errors.push(err))
+
+      app.use(async ctx => {
+        const stream = new PassThrough()
+        ctx.body = stream
+        stream.destroy(error)
+        await nextTurn()
+      })
+
+      await request(app.callback()).get('/').expect(500, 'Internal Server Error')
+      assert.deepEqual(errors, [error])
+    })
+
+    it('aborts a failed stream when middleware already flushed the headers', async () => {
+      const app = new Koa()
+      const error = new Error('after headers')
+      const errors = []
+      app.on('error', err => errors.push(err))
+      app.use(async ctx => {
+        ctx.body = new PassThrough()
+        ctx.flushHeaders()
+        ctx.body.destroy(error)
+        await nextTurn()
+      })
+
+      await assert.rejects(request(app.callback()).get('/'), { code: 'ECONNRESET' })
+      assert.deepEqual(errors, [error])
+    })
+
+    it('reports an error once after piping starts', async () => {
+      const app = new Koa()
+      const error = new Error('during piping')
+      const errors = []
+      app.on('error', err => errors.push(err))
 
       app.use(ctx => {
         const stream = new PassThrough()
         ctx.body = stream
-
-        setImmediate(() => {
-          stream.emit('error', new Error('stream error'))
-        })
+        setImmediate(() => stream.destroy(error))
       })
 
-      await request(app.callback())
-        .get('/')
-        .catch(() => {})
-
-      await new Promise(resolve => setTimeout(resolve, 50))
-      assert(errorCaught, 'Error should have been caught')
+      await assert.rejects(request(app.callback()).get('/'), { code: 'ECONNRESET' })
+      assert.deepEqual(errors, [error])
     })
 
     it('should not crash when stream errors and no error listener exists', async () => {

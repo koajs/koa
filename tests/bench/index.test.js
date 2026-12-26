@@ -3,9 +3,9 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { spawnSync } = require('node:child_process')
+const childProcess = require('node:child_process')
 const { it } = require('node:test')
-const { calibrate, compareAttempts, render, evidence, profiles, validateMetrics, validateResources, compare } = require('./index')
+const { buildRevisions, smoke, calibrate, compareAttempts, render, evidence, profiles, validateMetrics, validateResources, compare } = require('./index')
 const http = require('../utils/http')
 const applicationFixture = require('./application')
 const responseFixture = require('./response')
@@ -20,7 +20,7 @@ it('uses identical benchmark settings for pull requests and pushes', () => {
   const profiles = require('./index.json')
   events.forEach(event => {
     const env = Object.assign({}, process.env, { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: event })
-    const result = spawnSync(process.execPath, ['-e', source], { cwd: root, env, encoding: 'utf8' })
+    const result = childProcess.spawnSync(process.execPath, ['-e', source], { cwd: root, env, encoding: 'utf8' })
     assert.equal(result.status, 0, result.stderr)
     const settings = JSON.parse(result.stdout)
     assert.deepEqual(settings, profiles.pullRequest)
@@ -46,15 +46,23 @@ it('rejects invalid CPU counters and request counts', () => {
   })
 })
 
-it('accepts zero CPU counters in smoke checks', benchmarkTest, () => {
+it('builds each TypeScript checkout once and skips JavaScript checkouts', t => {
+  const run = t.mock.method(childProcess, 'execFileSync', () => {})
   temporaryDirectory(directory => {
-    const preload = path.join(directory, 'zero-cpu.js')
-    fs.writeFileSync(preload, 'process.cpuUsage = () => ({ user: 0, system: 0 })\n')
-    const executable = path.join(__dirname, 'index.js')
-    const args = ['--require', preload, executable, '--smoke']
-    const result = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8' })
-    assert.equal(result.status, 0, result.stderr)
+    const base = path.join(directory, 'base')
+    fs.mkdirSync(base)
+    fs.writeFileSync(path.join(base, 'tsconfig.json'), '{}')
+    buildRevisions(base, root, root, directory)
+    const calls = run.mock.calls.map(call => call.arguments)
+    assert.deepEqual(calls, [base, root].map(cwd => [
+      'npm', ['run', 'build'], { cwd: fs.realpathSync(cwd), stdio: 'inherit' }
+    ]))
   })
+})
+
+it('accepts zero CPU counters in smoke checks', benchmarkTest, async t => {
+  t.mock.method(process, 'cpuUsage', () => ({ user: 0, system: 0 }))
+  await smoke()
 })
 
 it('requires positive CPU metrics for paired comparisons', () => {
@@ -313,7 +321,7 @@ function checkReport (report) {
       fs.writeFileSync(path.join(run, 'report.json'), JSON.stringify(entries))
     })
     const executable = path.join(__dirname, 'index.js')
-    const result = spawnSync(process.execPath, [executable, '--check', directory], { encoding: 'utf8' })
+    const result = childProcess.spawnSync(process.execPath, [executable, '--check', directory], { encoding: 'utf8' })
     return result
   })
   return result

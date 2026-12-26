@@ -3,7 +3,7 @@
 const path = require('node:path')
 const http = require('../utils/http')
 const os = require('node:os')
-const { execFileSync } = require('node:child_process')
+const childProcess = require('node:child_process')
 const { json } = require('node:stream/consumers')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -31,6 +31,14 @@ function sample (revision, { name, parameters }, maxRequestsPerPhase) {
   return measurement
 }
 
+function buildRevisions (...roots) {
+  const directories = new Set(roots.map(root => fs.realpathSync(root)))
+  directories.forEach(cwd => {
+    if (!fs.existsSync(path.join(cwd, 'tsconfig.json'))) return
+    childProcess.execFileSync('npm', ['run', 'build'], { cwd, stdio: 'inherit' })
+  })
+}
+
 async function smoke () {
   const validation = { allowZeroCpu: true }
   for (const workload of workloads()) {
@@ -47,6 +55,7 @@ async function run () {
     return
   }
   if (mode === '--smoke') {
+    buildRevisions(process.cwd())
     await smoke()
     return
   }
@@ -283,7 +292,7 @@ function summary () {
 function runSample (root, workload, flags = []) {
   const args = flags.concat(__filename, '--sample', root)
   const input = JSON.stringify(workload)
-  const output = execFileSync(process.execPath, args, { input, encoding: 'utf8' })
+  const output = childProcess.execFileSync(process.execPath, args, { input, encoding: 'utf8' })
   const result = JSON.parse(output)
   return result
 }
@@ -476,7 +485,7 @@ function profiles (roots, workload, directory, index) {
 }
 
 function metadata (roots, plannedWorkloads) {
-  const sha = cwd => execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim()
+  const sha = cwd => childProcess.execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim()
   const base = sha(roots.base)
   const head = sha(roots.head)
   const release = roots.release && require(path.join(roots.release, 'package.json')).version
@@ -511,6 +520,7 @@ function main () {
   if (process.env.BENCH_RELEASE) roots.release = path.resolve(process.env.BENCH_RELEASE)
   const selected = workloads().filter(workload => !name || workload.name === name)
   assert.ok(selected.length, errors.component(name))
+  buildRevisions(base, head)
   const output = path.resolve(process.env.BENCH_OUTPUT || 'coverage/bench')
   fs.mkdirSync(output, { recursive: true })
   const directory = fs.mkdtempSync(path.join(output, 'run-'))
@@ -538,4 +548,4 @@ if (require.main === module) {
   })
 }
 
-module.exports = { summary, calibrate, compareAttempts, render, evidence, profiles, validateMetrics, validateResources, compare }
+module.exports = { buildRevisions, smoke, summary, calibrate, compareAttempts, render, evidence, profiles, validateMetrics, validateResources, compare }

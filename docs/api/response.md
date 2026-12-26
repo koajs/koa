@@ -189,15 +189,15 @@ app.use(async (ctx, next) => {
 
   The Content-Type is defaulted to application/octet-stream.
 
-  Assigning a stream to `ctx.body` does not add an `error` listener. Koa waits
-  for all middleware to finish, including work after `await next()`, before
-  piping the stream to the response with `stream.pipeline()`. Koa passes pipeline
-  errors to `ctx.onerror` only if the app has an `error` listener at that time.
+  Koa listens for stream errors as soon as you assign the stream to `ctx.body`.
+  Middleware can replace a failed stream with a fallback body. If the failed
+  stream is still the body when middleware finishes, Koa reports the error.
+  Once piping starts, `stream.pipeline()` takes over error handling.
+  Koa passes stream errors to `ctx.onerror` if the app has an `error` listener.
 
-  Koa skips piping for `HEAD` requests, when the response is no longer writable,
-  or when `ctx.respond` is `false`. Attach your own `error` listener to the stream
-  in these cases and whenever the stream can fail before piping starts.
-  An unhandled `error` event can terminate the Node.js process.
+  For `HEAD` requests and responses that are no longer writable, Koa keeps
+  listening for errors without piping the stream. If you set `ctx.respond`
+  to `false`, handle stream errors yourself.
 
   Koa destroys the stream when the response finishes or the connection closes
   early. In a proxy, destroying the upstream HTTP stream can also

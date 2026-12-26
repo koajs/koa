@@ -344,6 +344,16 @@ describe('ctx.onerror(err)', () => {
         .expect('Internal Server Error')
     })
 
+    it('clears existing headers when the response lacks getHeaderNames()', () => {
+      const ctx = context()
+      ctx.app.on('error', () => {})
+      ctx.res.end = () => {}
+      ctx.set('X-Test', 'original')
+      ctx.onerror(new Error('boom'))
+      assert.strictEqual(ctx.response.has('X-Test'), false)
+      assert.strictEqual(ctx.status, 500)
+    })
+
     it('should use res.getHeaderNames() accessor when available', () => {
       let removed = 0
       const ctx = context()
