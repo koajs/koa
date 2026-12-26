@@ -57,6 +57,5 @@ app.use(async (ctx, next) => {
   way back through the middleware chain, if an error is caught
   and not thrown again, it will not be passed to the error
   listener. If no error event listener is specified, then
-  `app.onerror` will be used, which simply log the error unless
-  `error.expose`is true or `app.silent` is true or `error.status`
-  is 404.
+  `app.onerror` logs the error unless `error.expose` or `app.silent` is true
+  or the response status (`error.status || error.statusCode`) is 404.

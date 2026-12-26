@@ -137,6 +137,30 @@ describe('ctx.onerror(err)', () => {
     })
   }
 
+  it('should respond with a read-only error status', async () => {
+    const app = new Koa()
+    const error = Object.defineProperty(new Error('missing'), 'status', { value: 404 })
+    app.use(() => { throw error })
+
+    await request(app.callback())
+      .get('/')
+      .timeout({ deadline: 1000 })
+      .expect(404, 'Not Found')
+  })
+
+  it('should emit a frozen error after headers are sent', () => {
+    const ctx = context()
+    const error = Object.freeze(new Error('late error'))
+    const errors = []
+    ctx.app.on('error', err => errors.push(err))
+    ctx.res.headersSent = true
+
+    ctx.onerror(error)
+
+    assert.strictEqual(errors.length, 1)
+    assert.strictEqual(errors[0], error)
+  })
+
   it('should set status specified in the error using statusCode', () => {
     const app = new Koa()
 
