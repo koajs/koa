@@ -5,6 +5,11 @@ const assert = require('node:assert/strict')
 const context = require('../../utils/context')
 
 describe('ctx.query', () => {
+  it('should keep a question mark at the start of the first parameter name', () => {
+    const ctx = context({ url: '/search??tag=one&tag=two&%3Ftag=three' })
+    assert.deepStrictEqual(ctx.query, { '?tag': ['one', 'three'], tag: 'two' })
+  })
+
   it('should preserve prototype keys through parsing, caching and rewriting', () => {
     const ctx = context({ url: '/?__proto__=a&%5F%5Fproto%5F%5F=b&x=1' })
     const query = ctx.query

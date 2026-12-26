@@ -52,6 +52,23 @@ describe('ctx.querystring=', () => {
     assert.strictEqual(ctx.request.originalUrl, '/store/shoes')
   })
 
+  it('should retain a leading question mark in the first key when appending a parameter', () => {
+    const ctx = context({ url: '/search??tag=one' })
+    ctx.querystring += '&tag=two'
+    assert.strictEqual(ctx.url, '/search??tag=one&tag=two')
+    assert.deepStrictEqual(ctx.query, { '?tag': 'one', tag: 'two' })
+  })
+
+  it('should treat the first question mark as data only in the raw querystring', () => {
+    const ctx = context({ url: '/search' })
+    ctx.querystring = '?x=1'
+    assert.strictEqual(ctx.url, '/search??x=1')
+    assert.deepStrictEqual(ctx.query, { '?x': '1' })
+    ctx.search = '?x=1'
+    assert.strictEqual(ctx.url, '/search?x=1')
+    assert.deepStrictEqual(ctx.query, { x: '1' })
+  })
+
   it('should not affect parseurl', () => {
     const ctx = context({ url: '/login?foo=bar' })
     ctx.querystring = 'foo=bar'

@@ -92,6 +92,10 @@ describe('search-params', () => {
       assert.deepStrictEqual(sp.parse('a=1&b=2'), { a: '1', b: '2' })
     })
 
+    it('Should ignore a leading question mark delimiter', () => {
+      assert.deepStrictEqual(sp.parse('?a=1&b=2'), { a: '1', b: '2' })
+    })
+
     it('Should parse a query string with same key and multiple values', () => {
       assert.deepEqual(sp.parse('a=1&a=2'), { a: ['1', '2'] })
     })
