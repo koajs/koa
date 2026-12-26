@@ -37,6 +37,17 @@ describe('app.onerror(err)', () => {
     spy.mock.restore()
   })
 
+  it('should fall back to statusCode for a frozen error without a status', t => {
+    const app = new Koa()
+    const spy = t.mock.method(console, 'error', () => {})
+
+    app.onerror(Object.freeze(Object.assign(new Error('missing'), { statusCode: 404 })))
+    assert.strictEqual(spy.mock.calls.length, 0)
+
+    app.onerror(Object.freeze(Object.assign(new Error('failed'), { status: 500, statusCode: 404 })))
+    assert.strictEqual(spy.mock.calls.length, 1)
+  })
+
   it('should do nothing if .silent', () => {
     const app = new Koa()
     app.silent = true

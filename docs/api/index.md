@@ -260,7 +260,7 @@ Use this to pass key request details like request ID or the user to your interna
 ## Error Handling
 
   By default outputs all errors to stderr unless `app.silent` is `true`.
-  The default error handler also won't output errors when `err.status` is `404` or `err.expose` is `true`.
+  The default error handler also won't output errors when `(err.status || err.statusCode)` is `404` or `err.expose` is `true`.
   To perform custom error-handling logic such as centralized logging you can add an "error" event listener:
 
 ```js
