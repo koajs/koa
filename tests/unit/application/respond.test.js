@@ -899,6 +899,40 @@ describe('app.respond', () => {
 
       assert.strictEqual(res.text, 'Hello from Blob')
     })
+
+    for (const status of [204, 205, 304]) {
+      it(`should omit content headers when flushing a ${status} Response`, async () => {
+        const app = new Koa()
+        let seenType
+
+        app.use(async (ctx, next) => {
+          await next()
+          seenType = ctx.type
+        })
+
+        app.use(ctx => {
+          ctx.body = new Response(null, {
+            status,
+            headers: {
+              'X-Custom': 'ok',
+              'Content-Type': 'text/plain',
+              'Content-Length': '99'
+            }
+          })
+          ctx.flushHeaders()
+        })
+
+        const res = await request(app.callback())
+          .get('/')
+          .expect(status)
+          .expect('x-custom', 'ok')
+
+        assert.strictEqual(seenType, '')
+        assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'content-type'), false)
+        assert.strictEqual(Object.prototype.hasOwnProperty.call(res.headers, 'content-length'), false)
+        assert.strictEqual(res.text.length, 0)
+      })
+    }
   })
 
   describe('when .body is a Stream', () => {
