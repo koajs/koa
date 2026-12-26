@@ -103,6 +103,31 @@ describe('ctx.onerror(err)', () => {
     assert.deepStrictEqual(res.headers['set-cookie'], ['first=1', 'second=2'])
   })
 
+  it('should ignore encoding headers specified in the error', async () => {
+    const app = new Koa()
+
+    app.use(ctx => {
+      // e.g. an API client that attaches the upstream response headers
+      ctx.throw(429, 'slow down', {
+        headers: {
+          'content-encoding': 'gzip',
+          'Transfer-Encoding': 'chunked',
+          'Retry-After': '1'
+        }
+      })
+    })
+
+    const res = await request(app.callback())
+      .get('/')
+      .timeout({ deadline: 1000 })
+      .expect(429, 'slow down')
+      .expect('Content-Length', '9')
+      .expect('Retry-After', '1')
+
+    assert.strictEqual(res.headers['content-encoding'], undefined)
+    assert.strictEqual(res.headers['transfer-encoding'], undefined)
+  })
+
   for (const [name, value, message] of [
     ['an Error', new Error('mock error'), 'mock error'],
     ['a BigInt', 1n, 'non-error thrown: 1n']
