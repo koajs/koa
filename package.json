@@ -4,6 +4,9 @@
   "description": "Koa web app framework",
   "main": "lib/application.js",
   "types": "lib/application.d.ts",
+  "imports": {
+    "#contributors/*": "./scripts/contributors/*.ts"
+  },
   "exports": {
     ".": {
       "types": "./lib/application.d.ts",
@@ -37,10 +40,14 @@
     "test:coverage": "c8 --reporter=lcov --reporter=text-summary npm test --",
     "test:integration": "node --test tests/integration/*.test.ts",
     "lint": "standard && npm run lint:ts && tsc --noEmit",
-    "lint:ts": "oxlint --type-aware --deny-warnings src",
+    "lint:ts": "oxlint --type-aware --deny-warnings src scripts",
     "lint:fix": "standard --fix && npm run lint:ts -- --fix",
     "lint:pretty": "standard | snazzy && npm run lint:ts",
-    "authors": "git log --format='%aN <%aE>' | sort -u > AUTHORS",
+    "authors": "node scripts/contributors/index.ts authors",
+    "backers": "node scripts/contributors/index.ts backers",
+    "sponsors": "node scripts/contributors/index.ts sponsors",
+    "contributors": "node scripts/contributors/index.ts",
+    "preversion": "node scripts/contributors/index.ts",
     "build": "tsdown",
     "postbuild": "gen-esm-wrapper . ./dist/koa.mjs",
     "prepare": "npm run build"
