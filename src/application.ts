@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { EventEmitter } from 'node:events'
 import { createServer, type Server, type ServerResponse } from 'node:http'
+import type { ServerHttp2Stream } from 'node:http2'
 import Stream from 'node:stream'
 import { debuglog, format, inspect } from 'node:util'
 import { startupSnapshot } from 'node:v8'
@@ -14,8 +15,8 @@ import response from './response.js'
 import context from './context.js'
 import {
   APP_DEFAULTS, APP_JSON_KEYS, BODY_TYPE, DEBUG_LISTEN, DEBUG_NAMESPACE, DEBUG_USE,
-  ERROR_EVENT, ERROR_INDENT, ERROR_LINE_START, HEADER, HTTP_2, INVALID_MIDDLEWARE,
-  METHOD, NON_ERROR_MESSAGE, STATUS, UNNAMED_MIDDLEWARE
+  ERROR_EVENT, ERROR_INDENT, ERROR_LINE_START, HEADER, HTTP_2, HTTP_2_INTERNAL_ERROR,
+  INVALID_MIDDLEWARE, METHOD, NON_ERROR_MESSAGE, STATUS, UNNAMED_MIDDLEWARE
 } from './constants.js'
 import type {
   ApplicationOptions, ComposedMiddleware, Compose, Context as KoaContext, ContextPrototype, DefaultState,
@@ -136,9 +137,18 @@ class Application<State = DefaultState, Extension = object> extends EventEmitter
     const res = ctx.res
     res.statusCode = STATUS.notFound
     const handleResponse = () => respond(ctx)
-    onFinished(res as ServerResponse, err => ctx.onerror(err))
-    const result = fnMiddleware(ctx).then(handleResponse).catch((reason: unknown) => {
-      return ctx.onerror(reason ?? normalizeError(reason))
+    let aborted = false
+    onFinished(res as ServerResponse, err => {
+      if (!aborted) ctx.onerror(err)
+    })
+    const result = fnMiddleware(ctx).then(handleResponse).catch(async (reason: unknown) => {
+      const { headersSent } = res
+      const handled: unknown = ctx.onerror(reason ?? normalizeError(reason))
+      await handled
+      const unfinished = headersSent && !res.writableEnded && ctx.respond !== false
+      if (!unfinished) return
+      aborted = true
+      abortResponse(res)
     })
     if (res.socket !== null) return result
     return result.finally(() => {
@@ -203,6 +213,11 @@ function getAsyncLocalStorage<Ctx> (options: ApplicationOptions<Ctx>) {
   }
   const storage = new AsyncLocalStorage<Ctx>()
   return storage
+}
+
+function abortResponse (res: NodeResponse & { stream?: ServerHttp2Stream }) {
+  if (res.stream) res.stream.close(HTTP_2_INTERNAL_ERROR)
+  else res.destroy()
 }
 
 function handleUnpipedStreamErrors<State> (ctx: KoaContext<State>) {
