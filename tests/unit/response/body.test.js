@@ -6,6 +6,7 @@ const CustomStream = require('../../utils/stream')
 const assert = require('node:assert/strict')
 const fs = require('fs')
 const Stream = require('stream')
+const { setImmediate: nextTurn } = require('node:timers/promises')
 
 describe('res.body=', () => {
   describe('when Content-Type is set', () => {
@@ -311,6 +312,16 @@ describe('res.body=', () => {
   })
 
   describe('when a ReadableStream is given', () => {
+    it('cancels a queued body if the request socket already closed', async () => {
+      const res = response()
+      res.res.socket = null
+      res.req.socket.destroy()
+      let cancelled = false
+      res.body = new ReadableStream({ cancel () { cancelled = true } })
+      await nextTurn()
+      assert.strictEqual(cancelled, true)
+    })
+
     it('should default to an octet stream', () => {
       const res = response()
       res.body = new ReadableStream()
@@ -435,14 +446,14 @@ describe('res.body=', () => {
   })
 
   describe('when null replaces a JSON body', () => {
-    it('should remove the stale Content-Length', () => {
+    it('should replace the stale Content-Length with the size of JSON null', () => {
       const res = response()
       res.type = 'json'
       res.body = '{"hello":"world"}'
       assert.strictEqual(17, res.length)
       res.body = null
       assert.strictEqual(res.body, 'null')
-      assert.strictEqual(undefined, res.header['content-length'])
+      assert.strictEqual(4, res.header['content-length'])
       assert.strictEqual(4, res.length)
     })
   })

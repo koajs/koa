@@ -114,6 +114,16 @@ describe('Koa.HttpError instanceof', () => {
     assert.strictEqual(err instanceof Koa.HttpError, true)
   })
 
+  it('requires an Error with a numeric status code', () => {
+    const fields = { expose: true, status: 400, statusCode: 400 }
+    const err = Object.assign(new Error('bad request'), fields)
+    assert.strictEqual(null instanceof Koa.HttpError, false)
+    assert.strictEqual(fields instanceof Koa.HttpError, false)
+    assert.strictEqual(err instanceof Koa.HttpError, true)
+    err.statusCode = '400'
+    assert.strictEqual(err instanceof Koa.HttpError, false)
+  })
+
   it('should not match a plain Error', () => {
     assert.strictEqual(new Error('boom') instanceof Koa.HttpError, false)
   })
