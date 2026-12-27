@@ -137,6 +137,21 @@ describe('app.response', () => {
     assert(!head.text)
   })
 
+  for (const value of [null, undefined]) {
+    it(`preserves a mixed-case JSON media type when the body is ${value}`, async () => {
+      const app = new Koa()
+      app.use(ctx => {
+        ctx.status = 200
+        ctx.set('Content-Type', 'Application/JSON; charset=utf-8')
+        ctx.body = value
+      })
+
+      await request(app.callback()).get('/')
+        .expect(200, 'null')
+        .expect('Content-Type', 'Application/JSON; charset=utf-8')
+    })
+  }
+
   it('corrects a preset length without changing the default JSON null status', () => {
     const app = new Koa()
     app.use(ctx => {

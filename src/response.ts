@@ -278,7 +278,7 @@ export default response
 
 function setEmptyBody (response: KoaResponse, value: null | undefined) {
   const emptyStatus = statuses.empty[response.status]
-  const sendJsonNull = !emptyStatus && response.type === JSON_CONTENT_TYPE
+  const sendJsonNull = !emptyStatus && response.is(JSON_CONTENT_TYPE)
   if (sendJsonNull) {
     response._body = JSON_NULL
     if (response.has(HEADER.contentLength)) response.length = Buffer.byteLength(JSON_NULL)
