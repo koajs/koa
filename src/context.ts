@@ -42,7 +42,8 @@ const proto: ContextMethods & ThisType<Context> = {
 
     const err = normalizeError(error)
     const headerSent = this.headerSent || !this.writable
-    if (headerSent) err.headerSent = true
+    // Error properties may be read-only, so annotating the error is best effort.
+    if (headerSent) Reflect.set(err, 'headerSent', true)
     this.app.emit(ERROR_EVENT, err, this)
     if (headerSent) return
 
@@ -51,7 +52,7 @@ const proto: ContextMethods & ThisType<Context> = {
     const knownStatus = typeof code === 'number' && statuses.message[code]
     const status = knownStatus ? code : STATUS.internalServerError
     const msg = err.expose ? err.message : statuses.message[status]!
-    err.status = status
+    Reflect.set(err, 'status', status)
     this.status = status
     this.length = Buffer.byteLength(msg)
     const isHead = this.method === METHOD.head

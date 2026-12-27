@@ -166,8 +166,8 @@ class Application<State = DefaultState, Extension = object> extends EventEmitter
   private onerror (err: KoaError) {
     if (!isNativeError(err)) { throw new TypeError(format(NON_ERROR_MESSAGE, err)) }
 
-    if (err.status === STATUS.notFound || err.expose) return
-    if (this.silent) return
+    if (this.silent || err.expose) return
+    if ((err.status || err.statusCode) === STATUS.notFound) return
 
     const msg = err.stack || err.toString()
     console.error(`\n${msg.replace(ERROR_LINE_START, ERROR_INDENT)}\n`)
