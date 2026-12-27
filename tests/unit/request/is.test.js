@@ -65,6 +65,15 @@ describe('ctx.is(type)', () => {
   })
 
   describe('given multiple types', () => {
+    it('matches the string arguments when an array is followed by more types', () => {
+      const ctx = context()
+      ctx.header['content-type'] = 'application/json'
+      ctx.header['transfer-encoding'] = 'chunked'
+
+      assert.strictEqual(ctx.is(['html'], 'json'), 'json')
+      assert.strictEqual(ctx.is(['json'], 'html'), false)
+    })
+
     it('should return the first match or false', () => {
       const ctx = context()
       ctx.header['content-type'] = 'image/png'

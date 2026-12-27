@@ -1,6 +1,7 @@
 # Installation
 
-  Koa requires __node v18.0.0__ or higher for ES2015 and async function support.
+  Koa v4 targets Node.js 22. We test on Node.js 22, 24, and 26.
+  Node.js 18 and 20 may still work, but we no longer test them.
 
   You can quickly install a supported version of Node with your favorite version manager:
 
