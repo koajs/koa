@@ -34,10 +34,42 @@ describe('ctx.length', () => {
     assert.strictEqual(req.length, 10000000000)
   })
 
-  it('should handle floating-point-like strings (truncate decimal)', () => {
+  it('should return undefined for floating-point-like strings', () => {
     const req = request()
     req.header['content-length'] = '10.5'
+    assert.strictEqual(req.length, undefined)
+  })
+
+  it('should return undefined for values with trailing characters', () => {
+    const req = request()
+    req.header['content-length'] = '12abc'
+    assert.strictEqual(req.length, undefined)
+  })
+
+  it('should return undefined for negative values', () => {
+    const req = request()
+    req.header['content-length'] = '-5'
+    assert.strictEqual(req.length, undefined)
+  })
+
+  it('should return undefined for signed, exponential and list values', () => {
+    for (const value of ['+5', '1e3', '5, 5']) {
+      const req = request()
+      req.header['content-length'] = value
+      assert.strictEqual(req.length, undefined, value)
+    }
+  })
+
+  it('should handle surrounding whitespace and leading zeros', () => {
+    const req = request()
+    req.header['content-length'] = ' 010 '
     assert.strictEqual(req.length, 10)
+  })
+
+  it('should return undefined for non-HTTP whitespace around digits', () => {
+    const req = request()
+    req.header['content-length'] = '\u00a010\u00a0'
+    assert.strictEqual(req.length, undefined)
   })
 
   it('should return undefined for non-numeric strings', () => {

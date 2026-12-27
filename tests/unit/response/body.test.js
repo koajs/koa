@@ -6,6 +6,7 @@ const CustomStream = require('../../utils/stream')
 const assert = require('node:assert/strict')
 const fs = require('fs')
 const Stream = require('stream')
+const { setImmediate: nextTurn } = require('node:timers/promises')
 
 describe('res.body=', () => {
   describe('when Content-Type is set', () => {
@@ -311,10 +312,52 @@ describe('res.body=', () => {
   })
 
   describe('when a ReadableStream is given', () => {
+    it('cancels a queued body if the request socket already closed', async () => {
+      const res = response()
+      res.res.socket = null
+      res.req.socket.destroy()
+      let cancelled = false
+      res.body = new ReadableStream({ cancel () { cancelled = true } })
+      await nextTurn()
+      assert.strictEqual(cancelled, true)
+    })
+
     it('should default to an octet stream', () => {
       const res = response()
       res.body = new ReadableStream()
       assert.strictEqual('application/octet-stream', res.header['content-type'])
+    })
+
+    it('should remove stale Content-Length when replacing a body', () => {
+      const res = response()
+      res.body = 'hello'
+      assert.strictEqual(5, res.length)
+      res.body = new ReadableStream()
+      assert.strictEqual(undefined, res.header['content-length'])
+    })
+
+    it('should remove a Content-Length copied from a replaced Response', () => {
+      const res = response()
+      res.body = new Response('short', { headers: { 'Content-Length': '5' } })
+      assert.strictEqual(5, res.length)
+      res.body = new ReadableStream()
+      assert.strictEqual(undefined, res.header['content-length'])
+    })
+
+    it('should keep an explicit Content-Length set before the body', () => {
+      const res = response()
+      res.length = 11
+      res.body = new ReadableStream()
+      assert.strictEqual(11, res.length)
+    })
+
+    it('should keep an explicit Content-Length when the same stream is set again', () => {
+      const res = response()
+      const stream = new ReadableStream()
+      res.body = stream
+      res.length = 11
+      res.body = stream
+      assert.strictEqual(11, res.length)
     })
   })
 
@@ -384,6 +427,34 @@ describe('res.body=', () => {
       res.body = Response.redirect('https://www.example.com/', 301)
       assert.strictEqual(301, res.status)
       assert.strictEqual('https://www.example.com/', res.header.location)
+    })
+
+    it('should remove stale Content-Length when replacing a body', () => {
+      const res = response()
+      res.body = 'hello'
+      assert.strictEqual(5, res.length)
+      res.body = new Response('different body')
+      assert.strictEqual(undefined, res.header['content-length'])
+    })
+
+    it('should keep the Content-Length of the Response replacing a body', () => {
+      const res = response()
+      res.body = 'hello'
+      res.body = new Response('hello world', { headers: { 'Content-Length': '11' } })
+      assert.strictEqual(11, res.length)
+    })
+  })
+
+  describe('when null replaces a JSON body', () => {
+    it('should replace the stale Content-Length with the size of JSON null', () => {
+      const res = response()
+      res.type = 'json'
+      res.body = '{"hello":"world"}'
+      assert.strictEqual(17, res.length)
+      res.body = null
+      assert.strictEqual(res.body, 'null')
+      assert.strictEqual(4, res.header['content-length'])
+      assert.strictEqual(4, res.length)
     })
   })
 })

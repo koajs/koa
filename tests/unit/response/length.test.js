@@ -97,11 +97,13 @@ describe('res.length', () => {
 
   describe('and a .type is set to json', () => {
     describe('and a .body is set to null', () => {
-      it('should return a number', () => {
+      it('should replace a preset Content-Length', () => {
         const res = response()
 
         res.type = 'json'
+        res.length = 12
         res.body = null
+        assert.strictEqual(res.get('Content-Length'), 4)
         assert.strictEqual(res.length, 4)
       })
     })

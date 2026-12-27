@@ -6,6 +6,14 @@ const request = require('../../utils/context').request
 
 describe('ctx.idempotent', () => {
   describe('when the request method is idempotent', () => {
+    it('rejects an override of a read-only GET method', () => {
+      const req = request()
+      Object.defineProperty(req.req, 'method', { value: 'GET', writable: false })
+
+      assert.throws(() => { req.method = 'POST' }, TypeError)
+      assert.strictEqual(req.idempotent, true)
+    })
+
     it('should return true', () => {
       ['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS', 'TRACE'].forEach(check)
       function check (method) {
