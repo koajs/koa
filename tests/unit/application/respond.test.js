@@ -229,6 +229,21 @@ describe('app.respond', () => {
     assert.strictEqual(onError.mock.calls[0].arguments[0], failure)
   })
 
+  it('passes the original stream cancellation reason to ctx.onerror', async () => {
+    const app = new Koa()
+    const reason = { code: 'CANCEL_FAILED' }
+    let received
+    app.use(ctx => {
+      ctx.onerror = err => {
+        if (err != null) received = err
+      }
+      ctx.body = new ReadableStream({ cancel () { return Promise.reject(reason) } })
+    })
+
+    await request(app.callback()).head('/').expect(200)
+    assert.strictEqual(received, reason)
+  })
+
   it('cancels an unused body before a queued response gets its socket', async t => {
     const app = new Koa()
     const cancel = t.mock.fn()
@@ -1024,6 +1039,29 @@ describe('app.respond', () => {
   })
 
   describe('when using pipeline for streams', () => {
+    it('reports each error once when middleware sets ctx.onerror after ctx.body', async () => {
+      const app = new Koa()
+      const streamError = new Error('stream failed')
+      const middlewareError = new Error('middleware failed')
+      const errors = []
+      app.use(async ctx => {
+        ctx.body = new PassThrough()
+        ctx.onerror = err => {
+          if (err == null) return
+          errors.push(err)
+          if (ctx.headerSent) return
+          ctx.status = 503
+          ctx.res.end()
+        }
+        ctx.body.once('error', ctx.onerror)
+        ctx.body.emit('error', streamError)
+        throw middlewareError
+      })
+
+      await request(app.callback()).get('/').expect(503)
+      assert.deepEqual(errors, [streamError, middlewareError])
+    })
+
     it('should handle stream errors when error listener exists', async () => {
       const app = new Koa()
       const PassThrough = require('stream').PassThrough

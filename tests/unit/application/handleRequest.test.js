@@ -56,6 +56,62 @@ describe('app.handleRequest', () => {
     })
   }
 
+  it('passes the original rejection to a custom context error handler', async () => {
+    const app = new Koa()
+    const failure = { status: 422, message: 'invalid input' }
+    let received
+    app.use(ctx => {
+      ctx.onerror = err => {
+        if (err == null) return
+        received = err
+        ctx.status = err.status || 500
+        ctx.res.end(err.message)
+      }
+      return Promise.reject(failure)
+    })
+
+    await request(app.callback()).get('/').expect(422, 'invalid input')
+    assert.strictEqual(received, failure)
+  })
+
+  it('responds with 500 when a rejected value has a throwing Symbol.toStringTag getter', async () => {
+    const app = new Koa()
+    const errors = []
+    const value = {
+      get [Symbol.toStringTag] () { throw new Error('tag read failed') }
+    }
+    app.on('error', err => errors.push(err))
+    app.use(() => Promise.reject(value))
+
+    await request(app.callback())
+      .get('/')
+      .timeout({ deadline: 5000 })
+      .expect(500, 'Internal Server Error')
+
+    assert.strictEqual(errors.length, 1)
+    assert(errors[0] instanceof Error)
+    assert.strictEqual(errors[0].message, 'non-error thrown: {}')
+  })
+
+  it('reports the original error when reading its prototype chain throws', async () => {
+    const app = new Koa()
+    const errors = []
+    const error = new Error('middleware failed')
+    Object.setPrototypeOf(error, new Proxy(Error.prototype, {
+      getPrototypeOf () { throw new Error('prototype read failed') }
+    }))
+    app.on('error', err => errors.push(err))
+    app.use(() => Promise.reject(error))
+
+    await request(app.callback())
+      .get('/')
+      .timeout({ deadline: 5000 })
+      .expect(500, 'Internal Server Error')
+
+    assert.strictEqual(errors.length, 1)
+    assert.strictEqual(errors[0], error)
+  })
+
   it('completes a successful response without emitting an error', async () => {
     const app = new Koa()
     const errors = []

@@ -17,7 +17,10 @@
 
 ## Installation
 
-Koa requires __node v18.0.0__ or higher for ES2015 and async function support.
+Koa v4 targets Node.js 22 and runs its tests on Node.js 22, 24, and 26.
+Node.js 18 and 20 may still work, but we no longer test them.
+
+Use Node.js 26 to develop Koa.
 
 ```sh
 npm install koa
@@ -35,6 +38,38 @@ app.use(ctx => {
 });
 
 app.listen(3000);
+```
+
+## Public imports
+
+Use `import Koa from 'koa'` or `const Koa = require('koa')`. Both give you the same class.
+
+Koa v4 also supports four direct imports under `koa/lib/`. Each works with or without `.js`.
+
+- `koa/lib/application` exports the Koa class.
+- `koa/lib/context`, `koa/lib/request` and `koa/lib/response` export the prototypes Koa uses for each app.
+
+Use `koa/package` or `koa/package.json` to read the package metadata.
+All other paths are private, including `koa/lib/only`, `koa/lib/is-stream`, `koa/lib/utils` and `koa/lib/search-params`.
+
+## TypeScript
+
+Koa v4 includes TypeScript declarations. Use `Koa.Context` and `Koa.Middleware` for the default types.
+To describe your app's request state and additions to `app.context`, pass both types to `Koa`.
+
+```ts
+import Koa from 'koa';
+
+type State = { userId: number };
+type Context = { greeting(id: number): string };
+
+const app = new Koa<State, Context>();
+app.context.greeting = id => `Hello ${id}`;
+
+app.use(ctx => {
+  ctx.state.userId = 42;
+  ctx.body = ctx.greeting(ctx.state.userId);
+});
 ```
 
 ## Getting started
