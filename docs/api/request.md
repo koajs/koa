@@ -83,8 +83,7 @@ ctx.request.href;
 
 ### request.querystring=
 
-  Set the raw query string without the URL delimiter. A leading `?` is part
-  of the first key, so assigning `'?x=1'` produces a URL ending in `??x=1`.
+  Set raw query string.
 
 ### request.search
 
@@ -92,8 +91,7 @@ ctx.request.href;
 
 ### request.search=
 
-  Set the search string with or without the delimiter. Both `'?x=1'` and
-  `'x=1'` produce a URL ending in `?x=1`.
+  Set raw query string.
 
 ### request.host
 

@@ -1,6 +1,7 @@
 # Installation
 
-  Koa requires __node v18.0.0__ or higher for ES2015 and async function support.
+  Koa v4 targets Node.js 22. We test on Node.js 22, 24, and 26.
+  Node.js 18 and 20 may still work, but we no longer test them.
 
   You can quickly install a supported version of Node with your favorite version manager:
 
@@ -276,6 +277,9 @@ app.on('error', (err, ctx) => {
   log.error('server error', err, ctx)
 });
 ```
+
+  If middleware fails after the headers were sent, Koa closes the connection, or resets the HTTP/2 stream,
+  unless the listener ends the response before it returns or `ctx.respond` is `false`.
 
   When an error occurs _and_ it is still possible to respond to the client, aka no data has been written to the socket, Koa will respond
   appropriately with a 500 "Internal Server Error". In either case
