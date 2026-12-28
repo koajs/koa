@@ -278,6 +278,9 @@ app.on('error', (err, ctx) => {
 });
 ```
 
+  If middleware fails after the headers were sent, Koa closes the connection, or resets the HTTP/2 stream,
+  unless the listener ends the response before it returns or `ctx.respond` is `false`.
+
   When an error occurs _and_ it is still possible to respond to the client, aka no data has been written to the socket, Koa will respond
   appropriately with a 500 "Internal Server Error". In either case
   an app-level "error" is emitted for logging purposes.
