@@ -341,15 +341,32 @@ describe('app.respond', () => {
       assert(!res.text)
     })
 
-    it('keeps the default status response headers without sending the message', async () => {
+    it('keeps the default status response headers', async () => {
       const app = new Koa()
       const client = request(app.callback())
-      const get = await client.get('/').expect(404)
+      const get = await client.get('/').expect(404, 'Not Found')
+        .expect('Content-Type', 'text/plain; charset=utf-8')
+        .expect('Content-Length', '9')
       const head = await client.head('/').expect(404)
 
       assert.strictEqual(head.headers['content-type'], get.headers['content-type'])
       assert.strictEqual(head.headers['content-length'], get.headers['content-length'])
       assert(!head.text)
+    })
+
+    it('ends the default status response without trailers or a message', async t => {
+      const app = new Koa()
+      const req = { method: 'HEAD', httpVersion: '1.1', httpVersionMajor: 1, socket: new EventEmitter() }
+      const res = new ServerResponse(req)
+      const end = t.mock.method(res, 'end', () => res)
+      res.setHeader('Trailer', 'Server-Timing')
+
+      await app.callback()(req, res)
+
+      assert.strictEqual(res.hasHeader('Trailer'), false)
+      assert.strictEqual(Number(res.getHeader('Content-Length')), 9)
+      assert.strictEqual(end.mock.callCount(), 1)
+      assert.deepStrictEqual(end.mock.calls[0].arguments, [])
     })
 
     it('should respond with a 404 if no body was set', () => {
