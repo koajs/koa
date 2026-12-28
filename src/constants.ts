@@ -31,6 +31,7 @@ export const MIN_STATUS_CODE = 100
 export const MAX_STATUS_CODE = 999
 export const HTTP_1_1 = '1.1'
 export const HTTP_2 = 2
+export const HTTP_2_INTERNAL_ERROR = 2
 export const HTTP = 'http'
 export const HTTPS = 'https'
 export const PROTOCOL_SEPARATOR = '://'
