@@ -5,17 +5,17 @@ const fs = require('node:fs')
 const path = require('node:path')
 const childProcess = require('node:child_process')
 const { it } = require('node:test')
-const { buildRevisions, smoke, calibrate, compareAttempts, render, evidence, profiles, validateMetrics, validateResources, compare } = require('./index')
-const http = require('../utils/http')
-const applicationFixture = require('./application')
-const responseFixture = require('./response')
+const { buildRevisions, smoke, calibrate, compareAttempts, render, evidence, profiles, validateMetrics, validateResources, compare } = require('./index.ts')
+const http = require('../utils/http.ts')
+const applicationFixture = require('./application/index.ts')
+const responseFixture = require('./response/index.ts')
 const supportsBenchmarkRuntime = Number(process.versions.node.split('.')[0]) >= 20
 const skipBenchmark = !supportsBenchmarkRuntime
 const benchmarkTest = { skip: skipBenchmark }
 const root = path.resolve(__dirname, '../..')
 
 it('uses identical benchmark settings for pull requests and pushes', () => {
-  const source = 'process.stdout.write(JSON.stringify(require("./tests/utils/http").settings))'
+  const source = 'process.stdout.write(JSON.stringify(require("./tests/utils/http.ts").settings))'
   const events = ['pull_request', 'push']
   const profiles = require('./index.json')
   events.forEach(event => {
@@ -320,7 +320,7 @@ function checkReport (report) {
       const entries = report.filter(entry => entry.workload.name === name)
       fs.writeFileSync(path.join(run, 'report.json'), JSON.stringify(entries))
     })
-    const executable = path.join(__dirname, 'index.js')
+    const executable = path.join(__dirname, 'index.ts')
     const result = childProcess.spawnSync(process.execPath, [executable, '--check', directory], { encoding: 'utf8' })
     return result
   })

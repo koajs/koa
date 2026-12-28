@@ -1,8 +1,8 @@
 'use strict'
 
 const { describe, it } = require('node:test')
-const response = require('../../utils/context').response
-const CustomStream = require('../../utils/stream')
+const response = require('../../utils/context.ts').response
+const CustomStream = require('../../utils/stream.ts')
 const assert = require('node:assert/strict')
 const fs = require('fs')
 const Stream = require('stream')

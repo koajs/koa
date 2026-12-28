@@ -1,7 +1,7 @@
 'use strict'
 
 const { describe, it, beforeEach } = require('node:test')
-const response = require('../../utils/context').response
+const response = require('../../utils/context.ts').response
 const request = require('supertest')
 const statuses = require('statuses')
 const assert = require('node:assert/strict')

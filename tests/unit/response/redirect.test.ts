@@ -3,7 +3,7 @@
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const request = require('supertest')
-const context = require('../../utils/context')
+const context = require('../../utils/context.ts')
 const Koa = require('../../..')
 
 describe('ctx.redirect(url)', () => {

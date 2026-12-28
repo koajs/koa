@@ -10,7 +10,7 @@ const { json, text } = require('node:stream/consumers')
 const { pipeline } = require('node:stream/promises')
 const { setTimeout: delay } = require('node:timers/promises')
 const profiles = require('../bench/index.json')
-const { errors } = require('../bench/constants')
+const { errors } = require('../bench/constants.ts')
 const inCI = process.env.GITHUB_ACTIONS === 'true' || process.env.GITHUB_EVENT_NAME === 'pull_request'
 const settings = inCI ? profiles.pullRequest : profiles.full
 const run = promisify(execFile)

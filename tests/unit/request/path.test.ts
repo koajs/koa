@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
-const context = require('../../utils/context')
+const context = require('../../utils/context.ts')
 const parseurl = require('parseurl')
 
 describe('ctx.path', () => {

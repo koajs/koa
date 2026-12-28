@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 const { once } = require('node:events')
 const http2 = require('node:http2')
 const Koa = require('../../..')
-const request = require('../../utils/context').request
+const request = require('../../utils/context.ts').request
 
 describe('req.headers', () => {
   it('should return the request header object', () => {

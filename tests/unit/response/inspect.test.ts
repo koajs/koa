@@ -1,7 +1,7 @@
 'use strict'
 
 const { describe, it } = require('node:test')
-const response = require('../../utils/context').response
+const response = require('../../utils/context.ts').response
 const assert = require('node:assert/strict')
 const util = require('util')
 

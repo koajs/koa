@@ -4,7 +4,7 @@ const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const Stream = require('stream')
 const Koa = require('../../..')
-const Request = require('../../utils/context').request
+const Request = require('../../utils/context.ts').request
 
 describe('req.ip', () => {
   describe('with req.ips present', () => {

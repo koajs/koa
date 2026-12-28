@@ -1,7 +1,7 @@
 'use strict'
 
 const { describe, it } = require('node:test')
-const context = require('../../utils/context')
+const context = require('../../utils/context.ts')
 const assert = require('node:assert/strict')
 const httpAssert = require('http-assert')
 const httpAssertCreateError = require(require.resolve('http-errors', { paths: [require.resolve('http-assert')] }))
