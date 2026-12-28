@@ -175,6 +175,25 @@ describe('app.handleRequest', () => {
       .expect(200, 'late failure')
   })
 
+  it('lets ctx.onerror finish streaming after the handler returns', async () => {
+    const app = new Koa()
+    app.context.onerror = function (err) {
+      if (err == null) return
+      this.status = 500
+      this.type = 'text'
+      this.res.write('first,')
+      void setImmediate().then(() => {
+        this.res.end('second')
+      })
+    }
+    app.use(() => { throw new Error('early failure') })
+
+    await request(app.callback())
+      .get('/')
+      .timeout({ deadline: 5000 })
+      .expect(500, 'first,second')
+  })
+
   const failingErrorHandlers = [
     ['an error listener throws', app => {
       app.on('error', () => { throw new Error('handler failure') })
@@ -204,6 +223,37 @@ describe('app.handleRequest', () => {
           handled = assert.rejects(handle(req, res), { message: 'handler failure' })
         }).get('/').timeout({ deadline: 5000 }),
         { message: 'aborted' }
+      )
+      await handled
+    })
+  }
+
+  const unsentFailures = [
+    ['ctx.onerror rejects before headers have been sent', async () => {
+      throw new Error('handler failure')
+    }, 'socket hang up'],
+    ['ctx.onerror sends headers and then rejects', async function () {
+      this.res.flushHeaders()
+      await setImmediate()
+      throw new Error('handler failure')
+    }, 'aborted']
+  ]
+
+  for (const [name, onerror, message] of unsentFailures) {
+    it(`closes the connection when ${name}`, async () => {
+      const app = new Koa()
+      app.context.onerror = async function (err) {
+        if (err != null) await onerror.call(this)
+      }
+      app.use(() => { throw new Error('early failure') })
+      const handle = app.callback()
+      let handled
+
+      await assert.rejects(
+        request((req, res) => {
+          handled = assert.rejects(handle(req, res), { message: 'handler failure' })
+        }).get('/').timeout({ deadline: 5000 }),
+        { message }
       )
       await handled
     })

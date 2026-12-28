@@ -142,12 +142,16 @@ class Application<State = DefaultState, Extension = object> extends EventEmitter
       if (!aborted) ctx.onerror(err)
     })
     const result = fnMiddleware(ctx).then(handleResponse).catch(async (reason: unknown) => {
-      const { headersSent } = res
+      let shouldEnd = res.headersSent
       try {
         const handled: unknown = ctx.onerror(reason ?? normalizeError(reason))
         await handled
+      } catch (err) {
+        // Nothing else will finish the response, even if no headers were sent.
+        shouldEnd = true
+        throw err
       } finally {
-        const unfinished = headersSent && !res.writableEnded && ctx.respond !== false
+        const unfinished = shouldEnd && !res.writableEnded && ctx.respond !== false
         if (unfinished) {
           aborted = true
           abortResponse(res)
