@@ -251,6 +251,10 @@ function respondHead<State> (ctx: KoaContext<State>) {
   const { res, response } = ctx
   const needsLength = !res.headersSent && !response.has(HEADER.contentLength)
   if (needsLength) {
+    const useStatusMessage = ctx.body == null && !response._explicitNullBody &&
+      !response.has(HEADER.contentType) && !response.has(HEADER.transferEncoding)
+    if (useStatusMessage) return respondStatus(ctx, ctx.status)
+
     const { length } = response
     const knownLength = length !== undefined && Number.isInteger(length)
     if (knownLength) ctx.length = length
@@ -275,6 +279,7 @@ function respondStatus<State> (ctx: KoaContext<State>, status: number) {
     ctx.type = BODY_TYPE.text
     ctx.length = Buffer.byteLength(message)
   }
+  if (ctx.method === METHOD.head) return res.end()
   return res.end(message)
 }
 

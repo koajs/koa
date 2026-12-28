@@ -341,6 +341,17 @@ describe('app.respond', () => {
       assert(!res.text)
     })
 
+    it('keeps the default status response headers without sending the message', async () => {
+      const app = new Koa()
+      const client = request(app.callback())
+      const get = await client.get('/').expect(404)
+      const head = await client.head('/').expect(404)
+
+      assert.strictEqual(head.headers['content-type'], get.headers['content-type'])
+      assert.strictEqual(head.headers['content-length'], get.headers['content-length'])
+      assert(!head.text)
+    })
+
     it('should respond with a 404 if no body was set', () => {
       const app = new Koa()
 
