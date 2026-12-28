@@ -175,6 +175,40 @@ describe('app.handleRequest', () => {
       .expect(200, 'late failure')
   })
 
+  const failingErrorHandlers = [
+    ['an error listener throws', app => {
+      app.on('error', () => { throw new Error('handler failure') })
+    }],
+    ['ctx.onerror rejects', app => {
+      app.context.onerror = async err => {
+        if (err != null) throw new Error('handler failure')
+      }
+    }]
+  ]
+
+  for (const [name, setup] of failingErrorHandlers) {
+    it(`closes the connection when ${name} after headers have been sent`, async () => {
+      const app = new Koa()
+      setup(app)
+      app.use(async ctx => {
+        ctx.status = 200
+        ctx.flushHeaders()
+        await setImmediate()
+        throw new Error('late failure')
+      })
+      const handle = app.callback()
+      let handled
+
+      await assert.rejects(
+        request((req, res) => {
+          handled = assert.rejects(handle(req, res), { message: 'handler failure' })
+        }).get('/').timeout({ deadline: 5000 }),
+        { message: 'aborted' }
+      )
+      await handled
+    })
+  }
+
   it('passes the original rejection to a custom context error handler', async () => {
     const app = new Koa()
     const failure = { status: 422, message: 'invalid input' }

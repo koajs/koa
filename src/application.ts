@@ -143,12 +143,16 @@ class Application<State = DefaultState, Extension = object> extends EventEmitter
     })
     const result = fnMiddleware(ctx).then(handleResponse).catch(async (reason: unknown) => {
       const { headersSent } = res
-      const handled: unknown = ctx.onerror(reason ?? normalizeError(reason))
-      await handled
-      const unfinished = headersSent && !res.writableEnded && ctx.respond !== false
-      if (!unfinished) return
-      aborted = true
-      abortResponse(res)
+      try {
+        const handled: unknown = ctx.onerror(reason ?? normalizeError(reason))
+        await handled
+      } finally {
+        const unfinished = headersSent && !res.writableEnded && ctx.respond !== false
+        if (unfinished) {
+          aborted = true
+          abortResponse(res)
+        }
+      }
     })
     if (res.socket !== null) return result
     return result.finally(() => {
