@@ -8,7 +8,7 @@ const http2 = require('node:http2')
 const { inspect } = require('node:util')
 const request = require('supertest')
 const Koa = require('../../..')
-const context = require('../../utils/context')
+const context = require('../../utils/context.ts')
 
 describe('ctx.onerror(err)', () => {
   it('should ignore invalid singleton arrays and preserve the original error', async () => {

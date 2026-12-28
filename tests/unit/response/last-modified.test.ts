@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
-const response = require('../../utils/context').response
+const response = require('../../utils/context.ts').response
 
 describe('res.lastModified', () => {
   it('should set the header as a UTCString', () => {

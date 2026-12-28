@@ -1,6 +1,6 @@
 'use strict'
 
-const { queryInput } = require('../search-params')
+const { queryInput } = require('../search-params/index.ts')
 
 module.exports = function request (app, { size, kind }) {
   const { query, expected } = queryInput(size, kind)

@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
-const context = require('../../utils/context')
+const context = require('../../utils/context.ts')
 
 for (const [name, value] of [
   ['Location', '/items/a,b'],

@@ -3,7 +3,7 @@
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const Stream = require('stream')
-const context = require('../../utils/context')
+const context = require('../../utils/context.ts')
 
 describe('ctx.origin', () => {
   it('should return null when the Origin header is absent or empty', () => {

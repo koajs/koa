@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
-const context = require('../../utils/context')
+const context = require('../../utils/context.ts')
 
 describe('ctx.vary(field)', () => {
   describe('when Vary is not set', () => {
