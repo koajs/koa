@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test')
 const { EventEmitter } = require('node:events')
-const { ServerResponse } = require('node:http')
+const { get, ServerResponse } = require('node:http')
 const { PassThrough } = require('node:stream')
 const { setImmediate: nextTurn } = require('node:timers/promises')
 const request = require('supertest')
@@ -136,6 +136,32 @@ describe('app.respond', () => {
 
   testUnusedBody('ReadableStream', stream => stream)
   testUnusedBody('Response', stream => new Response(stream))
+
+  for (const [name, wrap] of [['ReadableStream', stream => stream], ['Response', stream => new Response(stream)]]) {
+    it(`cancels a streaming ${name} when the client disconnects during a read`, { timeout: 5000 }, async t => {
+      const app = new Koa()
+      const cancel = t.mock.fn()
+      const closed = Promise.withResolvers()
+      app.use(ctx => {
+        ctx.res.once('close', closed.resolve)
+        ctx.body = wrap(new ReadableStream({
+          start (controller) {
+            controller.enqueue(Buffer.from('first'))
+          },
+          cancel
+        }))
+      })
+
+      const server = app.listen()
+      t.after(() => server.close())
+      const req = get({ port: server.address().port }, res => {
+        res.once('data', () => req.destroy())
+      })
+      await closed.promise
+      await nextTurn()
+      assert.strictEqual(cancel.mock.callCount(), 1)
+    })
+  }
 
   function http2Context (stream) {
     const req = { httpVersionMajor: 2, method: 'GET' }
