@@ -1,4 +1,4 @@
-import { inspect } from 'node:util'
+import { inspect, types } from 'node:util'
 import assert from 'node:assert'
 import type { OutgoingHttpHeader, ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
@@ -166,14 +166,20 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
   },
 
   set lastModified (val: string | Date) {
-    if (typeof val === 'string') val = new Date(val)
-    this.set(HEADER.lastModified, val.toUTCString())
-  },
+      if (typeof val === 'string') val = new Date(val)
+      if (!types.isDate(val) || Number.isNaN(Date.prototype.getTime.call(val))) {
+        this.remove(HEADER.lastModified)
+        return
+      }
+      this.set(HEADER.lastModified, Date.prototype.toUTCString.call(val))
+    },
 
-  get lastModified (): Date | undefined {
-    const date = this.get(HEADER.lastModified)
-    if (date) return new Date(date)
-  },
+    get lastModified (): Date | undefined {
+      const date = this.get(HEADER.lastModified)
+      if (!date) return
+      const parsed = new Date(date)
+      if (!Number.isNaN(parsed.getTime())) return parsed
+    },
 
   set etag (val: string) {
     if (!QUOTED_ETAG_PREFIX.test(val)) val = `"${val}"`
