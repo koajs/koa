@@ -137,7 +137,11 @@ describe('app.respond', () => {
   testUnusedBody('ReadableStream', stream => stream)
   testUnusedBody('Response', stream => new Response(stream))
 
-  for (const [name, wrap] of [['ReadableStream', stream => stream], ['Response', stream => new Response(stream)]]) {
+  for (const [name, wrap] of [
+    ['ReadableStream', stream => stream],
+    ['Response', stream => new Response(stream)],
+    ['Blob', stream => Object.assign(new Blob(['first and more']), { stream: () => stream })]
+  ]) {
     it(`cancels a streaming ${name} when the client disconnects during a read`, { timeout: 5000 }, async t => {
       const app = new Koa()
       const cancel = t.mock.fn()
