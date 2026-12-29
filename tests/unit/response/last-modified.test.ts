@@ -77,5 +77,11 @@ describe('res.lastModified', () => {
       res.set('Last-Modified', 'not-a-date')
       assert.strictEqual(res.lastModified, undefined)
     })
+
+    it('should get undefined for a numeric header value', () => {
+      const res = response()
+      res.set('Last-Modified', 1)
+      assert.strictEqual(res.lastModified, undefined)
+    })
   })
 })

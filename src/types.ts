@@ -201,7 +201,7 @@ interface ResponseAccessors {
   get type (): string
   set type (value: string | null)
   get lastModified (): Date | undefined
-  set lastModified (value: string | Date)
+  set lastModified (value: string | Date | null)
   get etag (): string | undefined
   set etag (value: string)
 }

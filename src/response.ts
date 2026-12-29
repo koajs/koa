@@ -165,21 +165,21 @@ const response: ResponsePrototype & ThisType<KoaResponse> = {
     }
   },
 
-  set lastModified (val: string | Date) {
-      if (typeof val === 'string') val = new Date(val)
-      if (!types.isDate(val) || Number.isNaN(Date.prototype.getTime.call(val))) {
-        this.remove(HEADER.lastModified)
-        return
-      }
-      this.set(HEADER.lastModified, Date.prototype.toUTCString.call(val))
-    },
+  set lastModified (val: string | Date | null) {
+    if (typeof val === 'string') val = new Date(val)
+    if (!types.isDate(val) || Number.isNaN(Date.prototype.getTime.call(val))) {
+      this.remove(HEADER.lastModified)
+      return
+    }
+    this.set(HEADER.lastModified, Date.prototype.toUTCString.call(val))
+  },
 
-    get lastModified (): Date | undefined {
-      const date = this.get(HEADER.lastModified)
-      if (!date) return
-      const parsed = new Date(date)
-      if (!Number.isNaN(parsed.getTime())) return parsed
-    },
+  get lastModified (): Date | undefined {
+    const date = this.get(HEADER.lastModified)
+    if (typeof date !== 'string' || !date) return
+    const parsed = new Date(date)
+    if (!Number.isNaN(parsed.getTime())) return parsed
+  },
 
   set etag (val: string) {
     if (!QUOTED_ETAG_PREFIX.test(val)) val = `"${val}"`
