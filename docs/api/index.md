@@ -123,7 +123,7 @@ app.listen(3000);
   applications with a single HTTP server.
 
   Create and return an HTTP server, passing the given arguments to
-  `Server#listen()`. These arguments are documented on [nodejs.org](http://nodejs.org/api/http.html#http_server_listen_port_hostname_backlog_callback). The following is a useless Koa application bound to port `3000`:
+  `Server#listen()`. These arguments are documented on [nodejs.org](https://nodejs.org/api/http.html#serverlisten). The following is a useless Koa application bound to port `3000`:
 
 ```js
 const Koa = require('koa');
