@@ -333,10 +333,19 @@ function setFetchResponse (response: KoaResponse, body: Response, needsType: boo
   const { headers } = body
   const canSplitCookies = typeof headers.getSetCookie === 'function'
   for (const key of headers.keys()) {
-    const splitCookies = canSplitCookies && key === SET_COOKIE_HEADER
+    const isCookie = key === SET_COOKIE_HEADER
+    const splitCookies = canSplitCookies && isCookie
     const value = splitCookies ? headers.getSetCookie() : headers.get(key)!
-    response.set(key, value)
+    response.set(key, isCookie ? mergeCookies(response, value) : value)
   }
+}
+
+function mergeCookies (response: KoaResponse, value: string | string[]) {
+  const previous = response.get(HEADER.setCookie)
+  if (!previous) return value
+  const cookies = [value].flat()
+  const kept = [previous].flat().filter(cookie => !cookies.includes(cookie))
+  return kept.concat(cookies)
 }
 
 function cleanupPreviousStream (previous: unknown, next: unknown) {
