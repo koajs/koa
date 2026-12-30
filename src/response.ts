@@ -332,7 +332,7 @@ function setFetchResponse (response: KoaResponse, body: Response, needsType: boo
 
   const { headers } = body
   const canSplitCookies = typeof headers.getSetCookie === 'function'
-  for (const key of headers.keys()) {
+  for (const key of new Set(headers.keys())) {
     const isCookie = key === SET_COOKIE_HEADER
     const splitCookies = canSplitCookies && isCookie
     const value = splitCookies ? headers.getSetCookie() : headers.get(key)!
