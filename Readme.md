@@ -15,9 +15,14 @@
 
   Koa is not bundled with any middleware.
 
+> `master` previews Koa v4. For the current npm release, see the [Koa v3 README](https://github.com/koajs/koa/blob/v3.x/Readme.md).
+
 ## Installation
 
-Koa requires __node v18.0.0__ or higher for ES2015 and async function support.
+Koa v4 targets Node.js 22 and runs its tests on Node.js 22, 24, and 26.
+Node.js 18 and 20 may still work, but we no longer test them.
+
+Use Node.js 26 to develop Koa.
 
 ```sh
 npm install koa
@@ -35,6 +40,38 @@ app.use(ctx => {
 });
 
 app.listen(3000);
+```
+
+## Public imports
+
+Use `import Koa from 'koa'` or `const Koa = require('koa')`. Both give you the same class.
+
+Koa v4 also supports four direct imports under `koa/lib/`. Each works with or without `.js`.
+
+- `koa/lib/application` exports the Koa class.
+- `koa/lib/context`, `koa/lib/request` and `koa/lib/response` export the prototypes Koa uses for each app.
+
+Use `koa/package` or `koa/package.json` to read the package metadata.
+All other paths are private, including `koa/lib/only`, `koa/lib/is-stream`, `koa/lib/utils` and `koa/lib/search-params`.
+
+## TypeScript
+
+Koa v4 includes TypeScript declarations. Use `Koa.Context` and `Koa.Middleware` for the default types.
+To describe your app's request state and additions to `app.context`, pass both types to `Koa`.
+
+```ts
+import Koa from 'koa';
+
+type State = { userId: number };
+type Context = { greeting(id: number): string };
+
+const app = new Koa<State, Context>();
+app.context.greeting = id => `Hello ${id}`;
+
+app.use(ctx => {
+  ctx.state.userId = 42;
+  ctx.body = ctx.greeting(ctx.state.userId);
+});
 ```
 
 ## Getting started
@@ -176,6 +213,20 @@ To report a security vulnerability, please do not open an issue, as this notifie
 
 See [AUTHORS](AUTHORS).
 
+Run `npm run contributors` to refresh `AUTHORS` from Git history and the backer
+and sponsor lists below from Open Collective. Run `npm run authors`,
+`npm run backers`, or `npm run sponsors` to update one list.
+
+Use a full checkout with release tags to backfill older releases.
+`npm version <version>` checks credits against the current branch before tagging.
+To refresh credits during a manual release, run
+`npm_config_git_tag_version=false npm version <version>`.
+Include `AUTHORS` and `Readme.md` in the release commit. Publishing uses the credits in the tag.
+
+If Open Collective is unavailable or returns invalid data, `npm version` warns and keeps
+the existing backers and sponsors. It still checks or updates `AUTHORS`.
+Run `npm run contributors -- --check` to verify all credits without editing files.
+
 ## Community
 
  - [KoaJS Slack Group](https://join.slack.com/t/koa-js/shared_invite/zt-5pjgthmb-1JeKDbByqqcARtlPbtf~vQ)
@@ -191,74 +242,78 @@ See [AUTHORS](AUTHORS).
 
 ## Backers
 
-Support us with a monthly donation and help us continue our activities.
+Thank you to everyone who has backed Koa, past and present. [Become a backer](https://opencollective.com/koajs#support).
 
-<a href="https://opencollective.com/koajs/backer/0/website" target="_blank"><img src="https://opencollective.com/koajs/backer/0/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/1/website" target="_blank"><img src="https://opencollective.com/koajs/backer/1/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/2/website" target="_blank"><img src="https://opencollective.com/koajs/backer/2/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/3/website" target="_blank"><img src="https://opencollective.com/koajs/backer/3/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/4/website" target="_blank"><img src="https://opencollective.com/koajs/backer/4/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/5/website" target="_blank"><img src="https://opencollective.com/koajs/backer/5/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/6/website" target="_blank"><img src="https://opencollective.com/koajs/backer/6/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/7/website" target="_blank"><img src="https://opencollective.com/koajs/backer/7/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/8/website" target="_blank"><img src="https://opencollective.com/koajs/backer/8/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/9/website" target="_blank"><img src="https://opencollective.com/koajs/backer/9/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/10/website" target="_blank"><img src="https://opencollective.com/koajs/backer/10/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/11/website" target="_blank"><img src="https://opencollective.com/koajs/backer/11/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/12/website" target="_blank"><img src="https://opencollective.com/koajs/backer/12/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/13/website" target="_blank"><img src="https://opencollective.com/koajs/backer/13/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/14/website" target="_blank"><img src="https://opencollective.com/koajs/backer/14/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/15/website" target="_blank"><img src="https://opencollective.com/koajs/backer/15/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/16/website" target="_blank"><img src="https://opencollective.com/koajs/backer/16/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/17/website" target="_blank"><img src="https://opencollective.com/koajs/backer/17/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/18/website" target="_blank"><img src="https://opencollective.com/koajs/backer/18/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/19/website" target="_blank"><img src="https://opencollective.com/koajs/backer/19/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/20/website" target="_blank"><img src="https://opencollective.com/koajs/backer/20/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/21/website" target="_blank"><img src="https://opencollective.com/koajs/backer/21/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/22/website" target="_blank"><img src="https://opencollective.com/koajs/backer/22/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/23/website" target="_blank"><img src="https://opencollective.com/koajs/backer/23/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/24/website" target="_blank"><img src="https://opencollective.com/koajs/backer/24/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/25/website" target="_blank"><img src="https://opencollective.com/koajs/backer/25/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/26/website" target="_blank"><img src="https://opencollective.com/koajs/backer/26/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/27/website" target="_blank"><img src="https://opencollective.com/koajs/backer/27/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/28/website" target="_blank"><img src="https://opencollective.com/koajs/backer/28/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/backer/29/website" target="_blank"><img src="https://opencollective.com/koajs/backer/29/avatar.svg"></a>
+<!-- backers:start -->
+<a href="https://opencollective.com/__acro" rel="sponsored nofollow"><img src="https://images.opencollective.com/__acro/avatar/80.png" alt="Ondřej Machek" height="40"></a>
+<a href="https://opencollective.com/ali-bek" rel="sponsored nofollow"><img src="https://images.opencollective.com/ali-bek/avatar/80.png" alt="Ali Bek" height="40"></a>
+<a href="https://opencollective.com/alibek-junisbayev" rel="sponsored nofollow"><img src="https://images.opencollective.com/alibek-junisbayev/avatar/80.png" alt="Alibek Junisbayev" height="40"></a>
+<a href="https://opencollective.com/andreyrd1" rel="sponsored nofollow"><img src="https://images.opencollective.com/andreyrd1/avatar/80.png" alt="Andrey Radchishin" height="40"></a>
+<a href="https://opencollective.com/andreyvital" rel="sponsored nofollow"><img src="https://images.opencollective.com/andreyvital/avatar/80.png" alt="Andrey Vital" height="40"></a>
+<a href="https://opencollective.com/andriikostenko" rel="sponsored nofollow"><img src="https://images.opencollective.com/andriikostenko/avatar/80.png" alt="Andrii Kostenko" height="40"></a>
+<a href="https://opencollective.com/b12f" rel="sponsored nofollow"><img src="https://images.opencollective.com/b12f/avatar/80.png" alt="b12f" height="40"></a>
+<a href="https://opencollective.com/benchociej" rel="sponsored nofollow"><img src="https://images.opencollective.com/benchociej/avatar/80.png" alt="Ben Chociej" height="40"></a>
+<a href="https://opencollective.com/brandon-cheng" rel="sponsored nofollow"><img src="https://images.opencollective.com/brandon-cheng/avatar/80.png" alt="Brandon Cheng" height="40"></a>
+<a href="https://opencollective.com/chuafai" rel="sponsored nofollow"><img src="https://images.opencollective.com/chuafai/avatar/80.png" alt="Kieve Chua" height="40"></a>
+<a href="https://opencollective.com/clonality" rel="sponsored nofollow"><img src="https://images.opencollective.com/clonality/avatar/80.png" alt="Clonality" height="40"></a>
+<a href="https://opencollective.com/davidpassarelli" rel="sponsored nofollow"><img src="https://images.opencollective.com/davidpassarelli/avatar/80.png" alt="David Passarelli" height="40"></a>
+<a href="https://opencollective.com/fameviso" rel="sponsored nofollow"><img src="https://images.opencollective.com/fameviso/avatar/80.png" alt="FameViso: Trusted Agency to Buy Instagram Followers" height="40"></a>
+<a href="https://opencollective.com/florianb" rel="sponsored nofollow"><img src="https://images.opencollective.com/florianb/avatar/80.png" alt="FlorianB" height="40"></a>
+<a href="https://opencollective.com/gold-ira-custodians" rel="sponsored nofollow"><img src="https://images.opencollective.com/gold-ira-custodians/avatar/80.png" alt="Gold IRA Custodians" height="40"></a>
+<a href="https://opencollective.com/keithito" rel="sponsored nofollow"><img src="https://images.opencollective.com/keithito/avatar/80.png" alt="Keith Ito" height="40"></a>
+<a href="https://opencollective.com/m-doi2" rel="sponsored nofollow"><img src="https://images.opencollective.com/m-doi2/avatar/80.png" alt="Masanori Doizaki" height="40"></a>
+<a href="https://opencollective.com/marswong" rel="sponsored nofollow"><img src="https://images.opencollective.com/marswong/avatar/80.png" alt="Mars Wong" height="40"></a>
+<a href="https://opencollective.com/mattwelke" rel="sponsored nofollow"><img src="https://images.opencollective.com/mattwelke/avatar/80.png" alt="Matt Welke" height="40"></a>
+<a href="https://opencollective.com/mayaskme" rel="sponsored nofollow"><img src="https://images.opencollective.com/mayaskme/avatar/80.png" alt="Maxim Yaskevich" height="40"></a>
+<a href="https://opencollective.com/me16" rel="sponsored nofollow"><img src="https://images.opencollective.com/me16/avatar/80.png" alt="Dexter Miguel" height="40"></a>
+<a href="https://opencollective.com/michael-rotarius" rel="sponsored nofollow"><img src="https://images.opencollective.com/michael-rotarius/avatar/80.png" alt="Michael Rotarius" height="40"></a>
+<a href="https://opencollective.com/ojkelly" rel="sponsored nofollow"><img src="https://images.opencollective.com/ojkelly/avatar/80.png" alt="Owen Kelly" height="40"></a>
+<a href="https://opencollective.com/oliver11" rel="sponsored nofollow"><img src="https://images.opencollective.com/oliver11/avatar/80.png" alt="Oliver" height="40"></a>
+<a href="https://opencollective.com/p4sca1" rel="sponsored nofollow"><img src="https://images.opencollective.com/p4sca1/avatar/80.png" alt="Pascal Sthamer" height="40"></a>
+<a href="https://opencollective.com/pablosichert" rel="sponsored nofollow"><img src="https://images.opencollective.com/pablosichert/avatar/80.png" alt="Pablo Sichert" height="40"></a>
+<a href="https://opencollective.com/pajk" rel="sponsored nofollow"><img src="https://images.opencollective.com/pajk/avatar/80.png" alt="Pavel Pokorný" height="40"></a>
+<a href="https://opencollective.com/sagivfrankel" rel="sponsored nofollow"><img src="https://images.opencollective.com/sagivfrankel/avatar/80.png" alt="Sagiv Frankel" height="40"></a>
+<a href="https://opencollective.com/salakar" rel="sponsored nofollow"><img src="https://images.opencollective.com/salakar/avatar/80.png" alt="Mike Diarmid" height="40"></a>
+<a href="https://opencollective.com/shinndo" rel="sponsored nofollow"><img src="https://images.opencollective.com/shinndo/avatar/80.png" alt="shinndo" height="40"></a>
+<a href="https://opencollective.com/thiago-lagden-magalhaes" rel="sponsored nofollow"><img src="https://images.opencollective.com/thiago-lagden-magalhaes/avatar/80.png" alt="Thiago Lagden Magalhães" height="40"></a>
+<a href="https://opencollective.com/tobiaslins" rel="sponsored nofollow"><img src="https://images.opencollective.com/tobiaslins/avatar/80.png" alt="Tobias Lins" height="40"></a>
+<a href="https://opencollective.com/tony-han" rel="sponsored nofollow"><img src="https://images.opencollective.com/tony-han/avatar/80.png" alt="Tony Han" height="40"></a>
+<a href="https://opencollective.com/udit1" rel="sponsored nofollow"><img src="https://images.opencollective.com/udit1/avatar/80.png" alt="udit" height="40"></a>
+<a href="https://opencollective.com/user-9ba9ba64" rel="sponsored nofollow"><img src="https://images.opencollective.com/user-9ba9ba64/avatar/80.png" alt="Yevhenii Vasiuk" height="40"></a>
+<a href="https://opencollective.com/webdesserts" rel="sponsored nofollow"><img src="https://images.opencollective.com/webdesserts/avatar/80.png" alt="Web Desserts" height="40"></a>
+<a href="https://opencollective.com/wellthapp" rel="sponsored nofollow"><img src="https://images.opencollective.com/wellthapp/avatar/80.png" alt="Wellth" height="40"></a>
+<a href="https://opencollective.com/wskn" rel="sponsored nofollow"><img src="https://images.opencollective.com/wskn/avatar/80.png" alt="Sabato Luca Guadagno" height="40"></a>
+<a href="https://opencollective.com/yowainwright" rel="sponsored nofollow"><img src="https://images.opencollective.com/yowainwright/avatar/80.png" alt="Jeff Wainwright" height="40"></a>
 
+We also thank those who contributed without a public name.
+<!-- backers:end -->
 
 ## Sponsors
 
-Become a sponsor and get your logo on our README on Github with a link to your site.
+Thank you to the organizations and funds that have supported Koa. [Become a sponsor](https://opencollective.com/koajs#support).
 
-<a href="https://opencollective.com/koajs/sponsor/0/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/0/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/1/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/1/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/2/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/2/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/3/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/3/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/4/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/4/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/5/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/5/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/6/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/6/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/7/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/7/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/8/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/8/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/9/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/9/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/10/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/10/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/11/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/11/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/12/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/12/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/13/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/13/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/14/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/14/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/15/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/15/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/16/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/16/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/17/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/17/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/18/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/18/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/19/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/19/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/20/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/20/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/21/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/21/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/22/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/22/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/23/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/23/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/24/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/24/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/25/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/25/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/26/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/26/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/27/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/27/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/28/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/28/avatar.svg"></a>
-<a href="https://opencollective.com/koajs/sponsor/29/website" target="_blank"><img src="https://opencollective.com/koajs/sponsor/29/avatar.svg"></a>
+<!-- sponsors:start -->
+<a href="https://announcekit.app/?utm_source=opencollective&amp;utm_medium=sponsor&amp;utm_campaign=link" rel="sponsored nofollow"><img src="https://images.opencollective.com/announcekit/avatar/128.png" alt="AnnounceKit" height="64"></a>
+<a href="https://biletaavioni.al/" rel="sponsored nofollow"><img src="https://images.opencollective.com/bileta-avioni/avatar/128.png" alt="Bileta Avioni" height="64"></a>
+<a href="https://www.bmqb.com/a/jobs" rel="sponsored nofollow"><img src="https://images.opencollective.com/bmqb/avatar/128.png" alt="bmqb" height="64"></a>
+<a href="https://buonanotteimmagini.org/" rel="sponsored nofollow"><img src="https://images.opencollective.com/buonanotte-immagini/avatar/128.png" alt="buonanotte immagini" height="64"></a>
+<a href="https://buongiornoimmagine.net/" rel="sponsored nofollow"><img src="https://images.opencollective.com/buongiorno-immagini/avatar/128.png" alt="buongiorno immagini" height="64"></a>
+<a href="https://fameviso.com/instagram-auto-likes/" rel="sponsored nofollow"><img src="https://images.opencollective.com/buy-instagram-auto-likes/avatar/128.png" alt="FameViso: Monthly Auto Likes &amp; Automated Instagram Engagement" height="64"></a>
+<a href="https://crawlbase.com/" rel="sponsored nofollow"><img src="https://images.opencollective.com/crawlbase/avatar/128.png" alt="Crawlbase" height="64"></a>
+<a href="https://www.duohui.cn/" rel="sponsored nofollow"><img src="https://images.opencollective.com/duohui/avatar/128.png" alt="多会" height="64"></a>
+<a href="https://www.g2i.co/" rel="sponsored nofollow"><img src="https://images.opencollective.com/g-2-i-inc/avatar/128.png" alt="G2i Inc" height="64"></a>
+<a href="https://horoskopishqip.com/" rel="sponsored nofollow"><img src="https://images.opencollective.com/horoskopi/avatar/128.png" alt="Horoskopi" height="64"></a>
+<a href="https://kredibankare.al/" rel="sponsored nofollow"><img src="https://images.opencollective.com/kredi/avatar/128.png" alt="Kredi" height="64"></a>
+<a href="https://www.motijavor.com/shqiperi/tirane/" rel="sponsored nofollow"><img src="https://images.opencollective.com/moti-ne-tirane/avatar/128.png" alt="Moti ne tirane" height="64"></a>
+<a href="https://qiwu.ai/" rel="sponsored nofollow"><img src="https://images.opencollective.com/qiwu-ai/avatar/128.png" alt="Qiwu.ai" height="64"></a>
+<a href="https://restpack.io/?utm_source=opencollective&amp;utm_medium=sponsor&amp;utm_campaign=link" rel="sponsored nofollow"><img src="https://images.opencollective.com/restpack/avatar/128.png" alt="Restpack" height="64"></a>
+<a href="https://sentry.io/welcome/" rel="sponsored nofollow"><img src="https://images.opencollective.com/sentry/avatar/128.png" alt="Sentry" height="64"></a>
+<a href="https://www.seo25.com/" rel="sponsored nofollow"><img src="https://images.opencollective.com/seo25com/avatar/128.png" alt="Web Traffic Booster" height="64"></a>
+<a href="https://www.targetedwebtraffic.com/buy/buy-social-media-traffic-and-increase-social-traffic-to-your-site/" rel="sponsored nofollow"><img src="https://images.opencollective.com/social-traffic/avatar/128.png" alt="Social Traffic -Targeted Social Media Traffic" height="64"></a>
+<a href="https://targeted-visitors.com/services/" rel="sponsored nofollow"><img src="https://images.opencollective.com/socialcore/avatar/128.png" alt="T-V Services" height="64"></a>
+<a href="https://thenextwe.com/" rel="sponsored nofollow"><img src="https://images.opencollective.com/thenextwe/avatar/128.png" alt="TheNextWe" height="64"></a>
+<a href="https://opencollective.com/underdogz" rel="sponsored nofollow"><img src="https://images.opencollective.com/underdogz/avatar/128.png" alt="Underdogz Studio" height="64"></a>
+<!-- sponsors:end -->
 
 # License
 
@@ -270,8 +325,8 @@ Become a sponsor and get your logo on our README on Github with a link to your s
 [github-action-url]: https://github.com/koajs/koa/actions/workflows/node.js.yml
 [coveralls-image]: https://img.shields.io/codecov/c/github/koajs/koa.svg?style=flat-square
 [coveralls-url]: https://codecov.io/github/koajs/koa?branch=master
-[backers-image]: https://opencollective.com/koajs/backers/badge.svg?style=flat-square
-[sponsors-image]: https://opencollective.com/koajs/sponsors/badge.svg?style=flat-square
+[backers-image]: https://img.shields.io/badge/backers-41-blue?style=flat-square
+[sponsors-image]: https://img.shields.io/badge/sponsors-20-blue?style=flat-square
 [discussions-image]: https://img.shields.io/github/discussions/koajs/koa?style=flat-square
 [discussions-url]: https://github.com/koajs/koa/discussions
 [pr-welcoming-image]: https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square
