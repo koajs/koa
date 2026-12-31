@@ -291,7 +291,11 @@ const openai = new OpenAI({
 })
 
 const app = new Koa()
-app.use(bodyParser({ enableTypes: ['json'], jsonLimit: '100kb' }))
+app.use(bodyParser({
+  parsedMethods: ['POST'],
+  enableTypes: ['json'],
+  jsonLimit: '100kb',
+}))
 
 app.use(async (ctx, next) => { // TODO: use your favorite routing library
   if (ctx.method !== 'POST') return next()
