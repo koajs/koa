@@ -277,6 +277,9 @@ server.listen(3000);
 This example uses `koa-body-parsers` to read a `message` from a JSON POST request
 and streams the reply as server-sent events.
 
+This example is for local use only. Each request can incur OpenAI API charges.
+Add authentication and rate limits before exposing the endpoint to others.
+
 ```js
 import { PassThrough } from 'node:stream'
 import OpenAI from 'openai'
@@ -318,5 +321,5 @@ app.use(async (ctx, next) => { // TODO: use your favorite routing library
   })().catch((err) => app.emit('error', err))
 })
 
-app.listen(3000)
+app.listen(3000, '127.0.0.1')
 ```
