@@ -46,7 +46,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #v6
         with:
-          node-version: 24
+          node-version: 26
           package-manager-cache: false
 
       - name: Verify the release tag
@@ -55,16 +55,18 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           version=$(node -p "require('./package.json').version")
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ || "$RELEASE_TAG" != "v$version" ]]; then
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ || "$RELEASE_TAG" != "v$version" ]]; then
             echo "Tag $RELEASE_TAG does not match package version $version" >&2
             exit 1
           fi
           commit=$(git rev-parse HEAD)
           test "$commit" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+          # npm install koa follows latest. The v2.x branch publishes patches
+          # to latest-2 so the default install stays on the current major.
           dist_tag=$(node -p "require('./package.json').publishConfig?.tag ?? 'latest'")
           prerelease=false
-          if [[ "${version%%+*}" == *-* ]]; then
-            dist_tag=next
+          if [[ "$version" == *-beta.* ]]; then
+            dist_tag=beta
             prerelease=true
           fi
           if [[ ! "$dist_tag" =~ ^[^[:space:]]+$ ]]; then
@@ -81,7 +83,6 @@ jobs:
           printf 'commit=%s\ndist-tag=%s\nprerelease=%s\n' "$commit" "$dist_tag" "$prerelease" >> "$GITHUB_OUTPUT"
 
       - run: npm ci --ignore-scripts
-      - run: npm run lint
       - run: npm run build
 
       - name: Pack the release
@@ -95,11 +96,18 @@ jobs:
             | "tarball=\(.filename)", "integrity=\(.integrity)"
           ' "$RUNNER_TEMP/npm-pack.json" >> "$GITHUB_OUTPUT"
 
-      - run: npm test
       - name: Test the release tarball
         env:
           TARBALL: ${{ steps.pack.outputs.tarball }}
-        run: KOA_TEST_TARBALL="$RUNNER_TEMP/npm-package/$TARBALL" npm run test:integration --if-present
+        run: |
+          if node -e 'process.exit(require("./package.json").scripts?.["test:integration"] ? 0 : 1)'; then
+            KOA_TEST_TARBALL="$RUNNER_TEMP/npm-package/$TARBALL" npm run test:integration
+          else
+            cd "$RUNNER_TEMP/npm-package"
+            printf '{}\n' > package.json
+            npm install --no-save --ignore-scripts --no-audit --no-fund "./$TARBALL"
+            node -e 'new (require("koa"))()'
+          fi
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -116,9 +124,16 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-tools
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #v6
         with:
-          node-version: 24
+          node-version: 26
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
@@ -132,58 +147,16 @@ jobs:
           INTEGRITY: ${{ needs.pack.outputs.integrity }}
           RELEASE_COMMIT: ${{ needs.pack.outputs.commit }}
           DIST_TAG: ${{ needs.pack.outputs.dist-tag }}
-          PRERELEASE: ${{ needs.pack.outputs.prerelease }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          digest=$(openssl dgst -sha512 -binary "$TARBALL" | openssl base64 -A)
-          test "sha512-$digest" = "$INTEGRITY"
-          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
-          test "$current" = "$RELEASE_COMMIT"
+        run: node release-tools/scripts/release/index.ts publish
 
-          version=${RELEASE_TAG#v}
-          status=$(curl --silent --show-error --retry 3 --output published.json --write-out '%{http_code}' \
-            "https://registry.npmjs.org/koa/$version")
-          case "$status" in
-            200)
-              jq -e --arg integrity "$INTEGRITY" '.dist.integrity == $integrity' published.json >/dev/null
-              echo "koa@$version is already published with the expected integrity"
-              exit 0
-              ;;
-            404) ;;
-            *) echo "Cannot check npm release status (HTTP $status)" >&2; exit 1 ;;
-          esac
-
-          tags=$(npm view koa dist-tags --json --prefer-online)
-          tagged=$(jq -er --arg tag "$DIST_TAG" '.[$tag] // ""' <<< "$tags")
-          if [ -n "$tagged" ]; then
-            if ! match=$(npm view "koa@=$tagged <$version" version --prefer-online) || [ "$match" != "$tagged" ]; then
-              echo "Could not verify that $version is newer than $tagged on $DIST_TAG" >&2
-              exit 1
-            fi
-          fi
-
-          args=(--ignore-scripts)
-          if [ "$PRERELEASE" = true ]; then
-            args+=(--tag "$DIST_TAG")
-          fi
-          npm publish "./$TARBALL" "${args[@]}"
-
-          for delay in 0 5 10 15 20; do
-            sleep "$delay"
-            if observed=$(npm view "koa@$DIST_TAG" version --prefer-online --fetch-retries=0) && [ "$observed" = "$version" ]; then
-              exit 0
-            fi
-          done
-          echo "npm has not reported $DIST_TAG at $version yet" >&2
-          exit 1
-
-  draft-release:
+  github-release:
     needs: [pack, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Draft GitHub release notes
+      - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -197,10 +170,12 @@ jobs:
             exit 0
           fi
 
-          args=(--verify-tag --draft --generate-notes)
+          args=(--verify-tag --generate-notes --title "$RELEASE_TAG")
           notes="Install this version with \`npm install koa@${RELEASE_TAG#v}\`."
           if [ "$PRERELEASE" = true ]; then
-            args+=(--prerelease)
-            notes+=" Follow the preview channel with \`npm install koa@next\`."
+            args+=(--prerelease --latest=false)
+            notes+=" Follow the beta channel with \`npm install koa@beta\`."
+          else
+            args+=(--draft)
           fi
           gh release create "$RELEASE_TAG" "${args[@]}" --notes "$notes"

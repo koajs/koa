@@ -6,9 +6,9 @@ export const GIT_OPTIONS = { encoding: 'utf8' } as const
 export const SHALLOW_ARGS = ['rev-parse', '--is-shallow-repository'] as const
 export const SHALLOW_RESULT = 'true'
 export const MAILMAP_ARGS = ['check-mailmap', '--stdin'] as const
-export const HEAD_DATE_ARGS = ['log', '-1', '--format=%ct', 'HEAD'] as const
+export const COMMIT_DATE_ARGS = ['log', '-1', '--format=%ct'] as const
 export const SHORTLOG_ARGS = [
-  'shortlog', '-sne', '--group=author', '--group=trailer:co-authored-by', 'HEAD'
+  'shortlog', '-sne', '--group=author', '--group=trailer:co-authored-by'
 ] as const
 
 export const RELEASE_TAG_ARGS = [
