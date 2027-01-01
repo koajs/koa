@@ -19,7 +19,7 @@ import {
   INVALID_MIDDLEWARE, METHOD, NON_ERROR_MESSAGE, STATUS, UNNAMED_MIDDLEWARE
 } from './constants.js'
 import type {
-  ApplicationOptions, ComposedMiddleware, Compose, Context as KoaContext, ContextPrototype, DefaultState,
+  ApplicationOptions, ComposedMiddleware, Compose, Context as KoaContext, ContextPrototype, DefaultState as KoaDefaultState,
   HttpErrorFactory, KoaError, KoaRequest, KoaResponse, ListenArgs, Middleware as KoaMiddleware, Next as KoaNext,
   NodeRequest, NodeResponse, RequestListener, RequestPrototype, ResponsePrototype
 } from './types.js'
@@ -35,7 +35,7 @@ Object.defineProperty(createHttpError.HttpError, Symbol.hasInstance, {
   }
 })
 
-class Application<State = DefaultState, Extension = object> extends EventEmitter<{
+class Application<State = Application.DefaultState, Extension = Application.DefaultContext> extends EventEmitter<{
   error: [err: KoaError, ctx?: Application.Context<State, Extension>]
 }> {
   static createHttpError: HttpErrorFactory = createHttpError as typeof createHttpError & HttpErrorFactory
@@ -158,9 +158,9 @@ class Application<State = DefaultState, Extension = object> extends EventEmitter
 
   private createContext (req: NodeRequest, res: NodeResponse): Application.Context<State, Extension> {
     const context = createObject(this.context) as Application.Context<State, Extension>
-    const request = createObject(this.request) as KoaRequest<State, Extension>
+    const request = createObject(this.request) as Application.Request<State, Extension>
     context.request = request
-    const response = createObject(this.response) as KoaResponse<State, Extension>
+    const response = createObject(this.response) as Application.Response<State, Extension>
     context.response = response
     context.app = request.app = response.app = this
     context.req = request.req = response.req = req
@@ -189,8 +189,14 @@ class Application<State = DefaultState, Extension = object> extends EventEmitter
 }
 
 declare namespace Application {
-  type Context<State = DefaultState, Extension = object> = KoaContext<State, Extension> & Extension
-  type Middleware<State = DefaultState, Extension = object> = KoaMiddleware<Context<State, Extension>>
+  interface DefaultState extends KoaDefaultState {}
+  interface DefaultContext {}
+  interface Request<State = DefaultState, Extension = DefaultContext> extends KoaRequest<State, Extension> {}
+  interface Response<State = DefaultState, Extension = DefaultContext> extends KoaResponse<State, Extension> {}
+  type Context<State = DefaultState, Extension = DefaultContext> = KoaContext<State, Extension> & Extension
+  type ParameterizedContext<State = DefaultState, Extension = DefaultContext, Body = unknown> =
+    Context<State, Extension> & { body: Body, response: { body: Body } }
+  type Middleware<State = DefaultState, Extension = DefaultContext> = KoaMiddleware<Context<State, Extension>>
   type Next = KoaNext
 }
 

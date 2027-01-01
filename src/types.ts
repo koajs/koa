@@ -41,15 +41,15 @@ export type ParsedQuery = Record<string, string | string[] | undefined>
 export type Next = () => Promise<void>
 export type DefaultState = Record<string, unknown>
 
-type ContextState<T> = Pick<T, keyof T> extends T ? Pick<T, keyof T> : T & DefaultState
+type StateProperties<T> = { [Key in keyof T]: T[Key] }
+type ContextState<T> = StateProperties<T> extends T ? StateProperties<T> : T & DefaultState
 
-interface Handler<Ctx, Result> {
-  (ctx: { assert: MiddlewareAssert } & Ctx, next: Next): Result
+export interface Middleware<Ctx> {
+  (ctx: { assert: MiddlewareAssert } & Ctx, next: Next): unknown
   _name?: string
 }
 
-export type Middleware<Ctx> = Handler<Ctx, void> | Handler<Ctx, Promise<void>>
-export type ComposedMiddleware<Ctx> = (ctx: Ctx, next?: Next) => Promise<void>
+export type ComposedMiddleware<Ctx> = (ctx: Ctx, next?: Next) => Promise<unknown>
 export type Compose<Ctx> = (middleware: Middleware<Ctx>[]) => ComposedMiddleware<Ctx>
 
 export interface ApplicationOptions<Ctx> {
@@ -92,7 +92,7 @@ export interface KoaError extends Error {
 }
 
 interface RegisteredMiddleware<Base> {
-  <Ctx extends Base>(ctx: Ctx, next: Next): void | Promise<void>
+  <Ctx extends Base>(ctx: Ctx, next: Next): unknown
   _name?: string
 }
 
@@ -108,7 +108,7 @@ interface ContextApplication<State, Extension> extends Application<State, Extens
   get middleware (): MiddlewareStack<Application.Context<State, Extension>>
   set middleware (stack: Application.Middleware<State, Extension>[])
   get compose (): (middleware: this['middleware']) =>
-    <Ctx extends Application.Context<State, Extension>>(ctx: Ctx, next?: Next) => Promise<void>
+    <Ctx extends Application.Context<State, Extension>>(ctx: Ctx, next?: Next) => Promise<unknown>
   set compose (compose: Compose<Application.Context<State, Extension>>)
 }
 
@@ -180,7 +180,7 @@ export interface RequestPrototype extends RequestAccessors {
 
 export interface KoaRequest<State = object, Extension = object> extends HttpContext<State, Extension>, RequestPrototype {
   ctx: Application.Context<State, Extension>
-  response: KoaResponse<State, Extension>
+  response: Application.Response<State, Extension>
   originalUrl: string
   memoizedURL?: RequestURL
   _querycache?: Partial<Record<string, ParsedQuery>>
@@ -231,7 +231,7 @@ export interface ResponsePrototype extends ResponseAccessors {
 
 export interface KoaResponse<State = object, Extension = object> extends HttpContext<State, Extension>, ResponsePrototype {
   ctx: Application.Context<State, Extension>
-  request: KoaRequest<State, Extension>
+  request: Application.Request<State, Extension>
   _body?: unknown
   _explicitStatus?: boolean
   _explicitNullBody?: boolean
@@ -310,8 +310,8 @@ export interface ContextMethods {
 export type ContextPrototype = ContextMethods & RequestDelegates & ResponseDelegates
 
 export interface Context<State = object, Extension = object> extends HttpContext<State, Extension>, ContextPrototype {
-  request: KoaRequest<State, Extension>
-  response: KoaResponse<State, Extension>
+  request: Application.Request<State, Extension>
+  response: Application.Response<State, Extension>
   originalUrl: string
   get state (): State extends object ? ContextState<State> : State
   set state (value: State)
