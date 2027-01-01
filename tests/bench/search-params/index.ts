@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const { errors } = require('../constants')
+const { errors } = require('../constants.ts')
 
 function queryInput (size, kind) {
   assert.ok(Number.isSafeInteger(size) && size > 0, errors.querySize)

@@ -1,7 +1,7 @@
 'use strict'
 
 const { describe, it } = require('node:test')
-const context = require('../../utils/context')
+const context = require('../../utils/context.ts')
 const assert = require('node:assert/strict')
 
 describe('ctx.is(type)', () => {

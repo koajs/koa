@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
-const context = require('../../utils/context')
+const context = require('../../utils/context.ts')
 
 describe('ctx.get(name)', () => {
   it('preserves custom header arrays assigned by middleware', () => {

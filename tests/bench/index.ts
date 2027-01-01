@@ -1,13 +1,13 @@
 'use strict'
 
 const path = require('node:path')
-const http = require('../utils/http')
+const http = require('../utils/http.ts')
 const os = require('node:os')
 const childProcess = require('node:child_process')
 const { json } = require('node:stream/consumers')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const { metrics, memoryLabel, labels, columns, notes, messages, errors } = require('./constants')
+const { metrics, memoryLabel, labels, columns, notes, messages, errors } = require('./constants.ts')
 const components = ['application', 'request', 'response', 'search-params']
 
 function workloads () {
@@ -24,7 +24,7 @@ function workloads () {
 
 function sample (revision, { name, parameters }, maxRequestsPerPhase) {
   if (!components.includes(name)) throw new Error(errors.benchmark(name))
-  const fixture = require('./' + name + '/index.js')
+  const fixture = require('./' + name + '/index.ts')
   const measurement = name === 'search-params'
     ? fixture.measure(revision, parameters)
     : http(revision, fixture, parameters, maxRequestsPerPhase)

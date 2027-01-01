@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 const Stream = require('stream')
 const request = require('supertest')
 const Koa = require('../../../')
-const context = require('../../utils/context')
+const context = require('../../utils/context.ts')
 
 describe('ctx.href', () => {
   it('should return the full request url', () => {

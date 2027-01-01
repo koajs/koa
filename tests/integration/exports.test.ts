@@ -17,12 +17,44 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import http2 from 'node:http2'
 import https from 'node:https'
-import Koa, { HttpError } from 'koa'
+import Koa, { HttpError, type DefaultContext, type DefaultState, type ParameterizedContext } from 'koa'
 import Application, { createHttpError } from 'koa/lib/application'
 import { isHttpError } from 'koa/lib/application.js'
 import context from 'koa/lib/context'
 import request from 'koa/lib/request'
 import response from 'koa/lib/response'
+
+declare module 'koa' {
+  interface DefaultState {
+    reviewUser?: string
+  }
+
+  interface DefaultContext {
+    compress?: boolean
+  }
+
+  interface Request {
+    body?: unknown
+  }
+
+  interface Response {
+    compressed?: boolean
+  }
+}
+
+interface CompressMiddleware extends Koa.Middleware {
+  preferredEncodings: string[]
+}
+
+function checkMiddlewareAugmentation (compress: CompressMiddleware) {
+  new Koa().use(compress).use(ctx => {
+    ctx.compress = false
+    ctx.state.reviewUser satisfies string | undefined
+    ctx.state.reviewUser?.toUpperCase()
+    ctx.body = ctx.request.body
+    ctx.response.compressed satisfies boolean | undefined
+  })
+}
 
 assert.strictEqual(Koa, Application)
 assert.strictEqual(Koa.HttpError, HttpError)
@@ -101,7 +133,18 @@ new Koa().use(middleware)
 interface State { userId?: number }
 type Context = { greeting(id: number): string }
 
-const recordMethod: Koa.Middleware = (ctx, next: Koa.Next) => {
+function checkParameterizedContext (ctx: ParameterizedContext<State, Context, string>) {
+  ctx.state.userId satisfies number | undefined
+  ctx.greeting(42) satisfies string
+  ctx.body satisfies string
+  ctx.request.body satisfies unknown
+  ctx.response.body satisfies string
+  ctx.response.compressed satisfies boolean | undefined
+}
+
+const recordMethod: Koa.Middleware<DefaultState, DefaultContext> = (
+  ctx: ParameterizedContext<DefaultState, DefaultContext>, next: Koa.Next
+) => {
   ctx.assert(ctx.method === 'GET', 405)
   ctx.state.method = ctx.method
   return next()
@@ -111,6 +154,13 @@ const shared: Koa.Middleware = new Koa().use(recordMethod).middleware[0]
 const defaultCompose = new Koa<State, Context>().compose
 function compose (stack: Koa.Middleware<State, Context>[]) {
   return defaultCompose([shared, ...stack])
+}
+
+function checkForwardingCompose (ctx: Koa.Context) {
+  const forward = ([first]: Koa.Middleware[]) => (current: Koa.Context, next: Koa.Next = async () => {}) =>
+    Promise.resolve(first?.(current, next))
+  new Koa({ compose: forward })
+  ctx.app.compose = forward
 }
 
 function checkPublicKeys (key: keyof Koa) {
@@ -236,6 +286,7 @@ ctx.onerror = (error: Error) => { ctx.body = error.message }
 ctx.query.page.length
 ctx.URL.href.toLowerCase()
 ctx.request.URL.toString()
+ctx.state.reviewUser = 42
 
 ctx.get('Set-Cookie').split(';')
 ctx.get('X-User-Id').trim()
@@ -259,6 +310,7 @@ plain.middleware.push(...app.middleware)
 plain.middleware = app.middleware
 target.app.middleware.push(...source.app.middleware)
 target.app.middleware = source.app.middleware
+ctx.app.compose(ctx.app.middleware)(ctx) satisfies Promise<void>
 `.split('\n').filter(Boolean)
 
 const skip = process.env.npm_lifecycle_event === 'test' && 'Run with npm run test:integration'
@@ -287,13 +339,19 @@ function installPackage (t: TestContext) {
   const project = mkdtempSync(join(output, 'integration-'))
   t.after(() => rmSync(project, { recursive: true, force: true }))
 
-  execFileSync('npm', ['pack', '--silent', '--pack-destination', project])
-  const [tarball] = readdirSync(project)
+  const candidate = process.env.KOA_TEST_TARBALL
+  const tarball = candidate ? resolve(candidate) : packPackage(project)
   const manifest = join(project, 'package.json')
   writeFileSync(manifest, '{}')
-  const install = ['install', '--ignore-scripts', '--no-audit', '--no-fund', `./${tarball}`]
+  const install = ['install', '--ignore-scripts', '--no-audit', '--no-fund', tarball]
   execFileSync('npm', install, { cwd: project })
   return project
+}
+
+function packPackage (project: string) {
+  execFileSync('npm', ['pack', '--silent', '--pack-destination', project])
+  const [tarball] = readdirSync(project)
+  return join(project, tarball)
 }
 
 function compileApplication (project: string) {

@@ -1,7 +1,7 @@
 'use strict'
 
 const assert = require('node:assert/strict')
-const { errors } = require('../constants')
+const { errors } = require('../constants.ts')
 
 module.exports = function application (app, { depth }) {
   assert.ok(Number.isSafeInteger(depth) && depth >= 0, errors.middlewareDepth)

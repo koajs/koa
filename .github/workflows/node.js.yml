@@ -91,7 +91,7 @@ jobs:
       env:
         COMPONENT: ${{ matrix.component }}
         BENCH_DEFER_EVIDENCE: 'true'
-      run: node "$BENCH_HARNESS/tests/bench" .bench-base . "$COMPONENT"
+      run: node "$BENCH_HARNESS/tests/bench/index.ts" .bench-base . "$COMPONENT"
     - name: Upload measurements and CPU profiles
       id: profiles
       if: always() && steps.bench.outputs.report != ''
@@ -107,7 +107,7 @@ jobs:
         RESULT: ${{ steps.bench.outcome }}
         ARTIFACT_ID: ${{ steps.profiles.outputs.artifact-id }}
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      run: node -e "require('./' + process.env.BENCH_HARNESS + '/tests/bench').summary()"
+      run: node -e "require('./' + process.env.BENCH_HARNESS + '/tests/bench/index.ts').summary()"
 
   benchmark:
     needs: benchmark-components
@@ -133,4 +133,4 @@ jobs:
         path: coverage/bench
         merge-multiple: true
     - name: Check evidence across the complete suite
-      run: node tests/bench --check coverage/bench
+      run: node tests/bench/index.ts --check coverage/bench

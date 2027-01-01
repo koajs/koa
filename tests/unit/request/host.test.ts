@@ -1,7 +1,7 @@
 'use strict'
 
 const { describe, it } = require('node:test')
-const request = require('../../utils/context').request
+const request = require('../../utils/context.ts').request
 const assert = require('node:assert/strict')
 
 describe('req.host', () => {

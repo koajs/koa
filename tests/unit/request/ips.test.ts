@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
-const request = require('../../utils/context').request
+const request = require('../../utils/context.ts').request
 
 describe('req.ips', () => {
   describe('when X-Forwarded-For is present', () => {

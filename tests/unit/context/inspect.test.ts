@@ -4,7 +4,7 @@ const { describe, it } = require('node:test')
 const prototype = require('../../../lib/context')
 const assert = require('node:assert/strict')
 const util = require('util')
-const context = require('../../utils/context')
+const context = require('../../utils/context.ts')
 
 describe('ctx.inspect()', () => {
   it('should return a json representation', () => {

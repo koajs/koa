@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
-const request = require('../../utils/context').request
+const request = require('../../utils/context.ts').request
 
 describe('req.protocol', () => {
   describe('when encrypted', () => {
