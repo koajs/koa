@@ -40,18 +40,29 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
 
   set headers (val: IncomingHttpHeaders) {
     const { req } = this
-    if (!('stream' in req)) {
+    const entries = Object.entries(val)
+    const normalized = new Map<string, { name: string, value: string | string[] | undefined }>()
+    entries.forEach(([name, value]) => normalized.set(name.toLowerCase(), { name, value }))
+
+    if (!('stream' in req) || req.headers === val) {
+      entries.forEach(([name]) => {
+        if (name.toLowerCase() !== name) delete val[name]
+      })
+      normalized.forEach(({ name: source, value }, name) => {
+        if (source === name) return
+        if ('stream' in req && name.startsWith(':')) return
+        Object.defineProperty(val, name, { value, writable: true, enumerable: true, configurable: true })
+      })
       req.headers = val
+      if ('stream' in req) delete this._acceptCache
       return
     }
 
     const headers = req.headers
-    if (headers === val) return
-    const entries = Object.entries(val)
     Object.keys(headers).forEach(name => {
       if (!name.startsWith(':')) delete headers[name]
     })
-    entries.forEach(([name, value]) => {
+    normalized.forEach(({ value }, name) => {
       if (!name.startsWith(':')) headers[name] = value
     })
     delete this._acceptCache
