@@ -51,3 +51,21 @@ Add code comments only when a human explicitly requests them.
 When `master` documents an unreleased major version, add a [preview notice](https://docs.readthedocs.com/platform/stable/versions.html#version-warning-notifications)
 above [Installation](../Readme.md#installation) linking to the current npm release's README.
 Remove the notice in the release commit.
+
+Run `npm run release:major:prerelease` from a stable version to start the next
+major's numeric prerelease series. Run `npm run release:prerelease` to increment
+an existing prerelease. Run `npm run release -- major` for a stable major
+release. Add `-- --release-version` to preview the version.
+
+release-it updates `package.json` and `package-lock.json` and runs the
+contributor hook. Review and merge the release changes into the default
+branch. Run `npm run contributors -- --check` on the merged commit. If the
+credits are stale, run `npm run contributors`, merge the refresh, and recheck.
+Tag the checked commit as `v<version>` and push the tag.
+
+The [npm publish workflow](workflows/npm-publish.yml) tests the release tarball
+and publishes it using npm trusted publishing. Prereleases publish to `next`.
+Stable versions use npm's publishing configuration for the tagged commit.
+
+After npm publishes, open the draft GitHub release for the tag. Review the
+generated notes, highlight any migration steps, and publish the draft.

@@ -1,50 +1,206 @@
 name: NPM Publish
 
-# Trigger when tags matching semver format are pushed, or manually via workflow_dispatch.
-# Manual triggers allow selecting a specific tag to publish (e.g. tags from the v2.x branch).
-#
-# Patterns match common semver formats:
-#   - v1.0.0 (standard)
-#   - v1.0.0-alpha (pre-release)
-#   - v1.0.0-beta.1 (pre-release with number)
-#
-# Note: GitHub Actions uses glob patterns (not full regex), which limits
-# complex semver matching. These patterns cover most npm publishing scenarios.
-# For complex dotted pre-releases (v1.0.0-alpha.beta.1), use simpler formats
-# like v1.0.0-alphabeta1 or create the workflow manually.
 "on":
   push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - 'v[0-9]+.[0-9]+.[0-9]+-[a-zA-Z0-9]+'
-      - 'v[0-9]+.[0-9]+.[0-9]+-[a-zA-Z0-9]+.[0-9]+'
+    tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Git tag to checkout and publish (e.g. v2.15.4)'
+        description: Existing release tag to publish
         required: true
         type: string
 
-# Permissions for NPM trusted publishing with provenance
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
+
+concurrency:
+  group: npm-publish-${{ inputs.tag || github.ref_name }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  publish:
+  pack:
+    if: github.repository == 'koajs/koa' && (github.event_name == 'workflow_dispatch' || github.event.created)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PACKAGE_ARTIFACT: npm-package-${{ github.run_attempt }}
+    outputs:
+      artifact: ${{ env.PACKAGE_ARTIFACT }}
+      commit: ${{ steps.release.outputs.commit }}
+      dist-tag: ${{ steps.release.outputs.dist-tag }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+      tarball: ${{ steps.pack.outputs.tarball }}
+      integrity: ${{ steps.pack.outputs.integrity }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
         with:
-          ref: ${{ inputs.tag || github.ref }}
-      
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #v6
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #v6
         with:
           node-version: 24
+          package-manager-cache: false
 
-      - name: Install dependencies
-        run: npm ci
-      
-      - name: Publish to NPM
-        run: npm publish
+      - name: Verify the release tag
+        id: release
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ || "$RELEASE_TAG" != "v$version" ]]; then
+            echo "Tag $RELEASE_TAG does not match package version $version" >&2
+            exit 1
+          fi
+          commit=$(git rev-parse HEAD)
+          test "$commit" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+          dist_tag=$(node -p "require('./package.json').publishConfig?.tag ?? 'latest'")
+          prerelease=false
+          if [[ "${version%%+*}" == *-* ]]; then
+            dist_tag=next
+            prerelease=true
+          fi
+          if [[ ! "$dist_tag" =~ ^[^[:space:]]+$ ]]; then
+            echo "Invalid npm dist-tag: $dist_tag" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$commit" "origin/$DEFAULT_BRANCH"; then
+            maintenance_branch="v${version%%.*}.x"
+            if [ "$prerelease" = true ] || ! git merge-base --is-ancestor "$commit" "origin/$maintenance_branch"; then
+              echo "Tag $RELEASE_TAG must point to a commit on a release branch" >&2
+              exit 1
+            fi
+          fi
+          printf 'commit=%s\ndist-tag=%s\nprerelease=%s\n' "$commit" "$dist_tag" "$prerelease" >> "$GITHUB_OUTPUT"
+
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run build
+
+      - name: Pack the release
+        id: pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm-package"
+          npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP/npm-package" > "$RUNNER_TEMP/npm-pack.json"
+          jq -er --arg version "${RELEASE_TAG#v}" '
+            select(length == 1) | .[0]
+            | select(.name == "koa" and .version == $version and .filename and .integrity)
+            | "tarball=\(.filename)", "integrity=\(.integrity)"
+          ' "$RUNNER_TEMP/npm-pack.json" >> "$GITHUB_OUTPUT"
+
+      - run: npm test
+      - name: Test the release tarball
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: KOA_TEST_TARBALL="$RUNNER_TEMP/npm-package/$TARBALL" npm run test:integration --if-present
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ env.PACKAGE_ARTIFACT }}
+          path: ${{ runner.temp }}/npm-package/${{ steps.pack.outputs.tarball }}
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    concurrency:
+      group: npm-publish-channel-${{ needs.pack.outputs.dist-tag }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ${{ needs.pack.outputs.artifact }}
+
+      - name: Verify and publish the tarball
+        env:
+          TARBALL: ${{ needs.pack.outputs.tarball }}
+          INTEGRITY: ${{ needs.pack.outputs.integrity }}
+          RELEASE_COMMIT: ${{ needs.pack.outputs.commit }}
+          DIST_TAG: ${{ needs.pack.outputs.dist-tag }}
+          PRERELEASE: ${{ needs.pack.outputs.prerelease }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          digest=$(openssl dgst -sha512 -binary "$TARBALL" | openssl base64 -A)
+          test "sha512-$digest" = "$INTEGRITY"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
+          test "$current" = "$RELEASE_COMMIT"
+
+          version=${RELEASE_TAG#v}
+          status=$(curl --silent --show-error --retry 3 --output published.json --write-out '%{http_code}' \
+            "https://registry.npmjs.org/koa/$version")
+          case "$status" in
+            200)
+              jq -e --arg integrity "$INTEGRITY" '.dist.integrity == $integrity' published.json >/dev/null
+              echo "koa@$version is already published with the expected integrity"
+              exit 0
+              ;;
+            404) ;;
+            *) echo "Cannot check npm release status (HTTP $status)" >&2; exit 1 ;;
+          esac
+
+          tags=$(npm view koa dist-tags --json --prefer-online)
+          tagged=$(jq -er --arg tag "$DIST_TAG" '.[$tag] // ""' <<< "$tags")
+          if [ -n "$tagged" ]; then
+            if ! match=$(npm view "koa@=$tagged <$version" version --prefer-online) || [ "$match" != "$tagged" ]; then
+              echo "Could not verify that $version is newer than $tagged on $DIST_TAG" >&2
+              exit 1
+            fi
+          fi
+
+          args=(--ignore-scripts)
+          if [ "$PRERELEASE" = true ]; then
+            args+=(--tag "$DIST_TAG")
+          fi
+          npm publish "./$TARBALL" "${args[@]}"
+
+          for delay in 0 5 10 15 20; do
+            sleep "$delay"
+            if observed=$(npm view "koa@$DIST_TAG" version --prefer-online --fetch-retries=0) && [ "$observed" = "$version" ]; then
+              exit 0
+            fi
+          done
+          echo "npm has not reported $DIST_TAG at $version yet" >&2
+          exit 1
+
+  draft-release:
+    needs: [pack, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Draft GitHub release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ needs.pack.outputs.commit }}
+          PRERELEASE: ${{ needs.pack.outputs.prerelease }}
+        run: |
+          current=$(gh api "repos/$GH_REPO/commits/refs/tags/$RELEASE_TAG" --jq .sha)
+          test "$current" = "$RELEASE_COMMIT"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "A GitHub release already exists for $RELEASE_TAG"
+            exit 0
+          fi
+
+          args=(--verify-tag --draft --generate-notes)
+          notes="Install this version with \`npm install koa@${RELEASE_TAG#v}\`."
+          if [ "$PRERELEASE" = true ]; then
+            args+=(--prerelease)
+            notes+=" Follow the preview channel with \`npm install koa@next\`."
+          fi
+          gh release create "$RELEASE_TAG" "${args[@]}" --notes "$notes"
