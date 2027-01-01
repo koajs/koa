@@ -142,13 +142,21 @@ class Application<State = Application.DefaultState, Extension = Application.Defa
       if (!aborted) ctx.onerror(err)
     })
     const result = fnMiddleware(ctx).then(handleResponse).catch(async (reason: unknown) => {
-      const { headersSent } = res
-      const handled: unknown = ctx.onerror(reason ?? normalizeError(reason))
-      await handled
-      const unfinished = headersSent && !res.writableEnded && ctx.respond !== false
-      if (!unfinished) return
-      aborted = true
-      abortResponse(res)
+      let shouldEnd = res.headersSent
+      try {
+        const handled: unknown = ctx.onerror(reason ?? normalizeError(reason))
+        await handled
+      } catch (err) {
+        // Nothing else will finish the response, even if no headers were sent.
+        shouldEnd = true
+        throw err
+      } finally {
+        const unfinished = shouldEnd && !res.writableEnded && ctx.respond !== false
+        if (unfinished) {
+          aborted = true
+          abortResponse(res)
+        }
+      }
     })
     if (res.socket !== null) return result
     return result.finally(() => {
