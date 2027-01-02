@@ -28,7 +28,8 @@
   will be the reply. Otherwise, a message generated from the
   error code will be used (e.g. for the code 500 the message
   "Internal Server Error" will be used). Koa clears the response headers
-  and applies `err.headers` except for `Content-Type` and `Content-Length`.
+  and applies `err.headers` except for `Content-Type`, `Content-Length`,
+  `Content-Encoding` and `Transfer-Encoding`, which describe the body.
   It skips arrays with missing, nested or multiple values for
   `Location`, `ETag` and `Last-Modified`. You can use a `try-catch`, as specified
   above, to add a header to this list.

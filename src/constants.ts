@@ -1,6 +1,7 @@
 export const HEADER = Object.freeze({
   authority: ':authority',
   contentDisposition: 'Content-Disposition',
+  contentEncoding: 'Content-Encoding',
   contentLength: 'Content-Length',
   contentType: 'Content-Type',
   etag: 'ETag',
@@ -112,8 +113,11 @@ export const REFERER_HEADER = HEADER.referer.toLowerCase()
 export const REFERRER_HEADER = HEADER.referrer.toLowerCase()
 export const SET_COOKIE_HEADER = HEADER.setCookie.toLowerCase()
 
-const generatedErrorHeaders = [HEADER.contentType, HEADER.contentLength] as const
-const singleValueHeaders = [...generatedErrorHeaders, HEADER.location, HEADER.etag, HEADER.lastModified] as const
+// These describe the body, which onerror() writes itself.
+const generatedErrorHeaders = [
+  HEADER.contentType, HEADER.contentLength, HEADER.contentEncoding, HEADER.transferEncoding
+]
+const singleValueHeaders = [HEADER.contentType, HEADER.contentLength, HEADER.location, HEADER.etag, HEADER.lastModified] as const
 
 export type SingleValueHeader = Lowercase<typeof singleValueHeaders[number]>
 export const GENERATED_ERROR_HEADERS = Object.freeze(generatedErrorHeaders.map(name => name.toLowerCase()))
