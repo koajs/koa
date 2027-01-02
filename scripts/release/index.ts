@@ -13,21 +13,37 @@ const {
   PULL_REQUEST_FIELDS, RELEASE_PACKAGE_CHECK, POLL_INTERVAL_MS, MERGE_TIMEOUT_MS
 }: typeof import('./constants.ts') = require('./constants.ts')
 
-module.exports = { runRelease, publishRelease }
+const PRERELEASE_ORDER = new Map<string | undefined, number>([
+  [undefined, 0],
+  ['alpha', 1],
+  ['beta', 2]
+])
+
+module.exports = { main, runRelease, verifyRelease, publishRelease }
 
 if (require.main === module) {
-  const args = process.argv.slice(2)
-  const task = args[0] === 'publish' ? publishRelease(process.env) : runRelease(args)
-  task.catch((error: unknown) => {
+  main(process.argv.slice(2), process.env).catch((error: unknown) => {
     process.stderr.write(String(error) + '\n')
     process.exitCode = 1
   })
 }
 
+async function main (args: string[], env: NodeJS.ProcessEnv) {
+  if (args[0] === 'verify') {
+    verifyRelease(env)
+    return
+  }
+  if (args[0] === 'publish') {
+    await publishRelease(env)
+    return
+  }
+  await runRelease(args)
+}
+
 async function runRelease (args: string[]) {
-  const { action, dryRun, requestedVersion, followUp } = parseReleaseArgs(args)
+  const { action, dryRun, requestedVersion, followUp, pre } = parseReleaseArgs(args)
   const current = packageVersion(fs.readFileSync('package.json', 'utf8'))
-  const version = planVersion(action, current, requestedVersion)
+  const version = planVersion(action, current, requestedVersion, pre)
   if (dryRun) return preview(action, version, followUp)
 
   checkCheckout()
@@ -41,9 +57,19 @@ async function runRelease (args: string[]) {
 }
 
 function parseReleaseArgs (args: string[]) {
-  const options = { 'dry-run': { type: 'boolean' as const, default: false }, commit: { type: 'string' as const } }
-  const { values, positionals } = parseArgs({ args, options, allowPositionals: true })
-  const { 'dry-run': dryRun, commit: followUp } = values
+  const options = {
+    'dry-run': { type: 'boolean' as const, default: false },
+    commit: { type: 'string' as const },
+    pre: { type: 'string' as const }
+  }
+  const normalizedArgs = args.map((arg, index) => {
+    const next = args[index + 1] ?? '--'
+    const nextIsAction = next !== 'beta' && RELEASE_COMMANDS.has(next)
+    const barePre = arg === '--pre' && (next.startsWith('-') || nextIsAction)
+    return barePre ? '--pre=undefined' : arg
+  })
+  const { values, positionals } = parseArgs({ args: normalizedArgs, options, allowPositionals: true })
+  const { 'dry-run': dryRun, commit: followUp, pre } = values
   const defaultAction = dryRun ? 'patch' : ''
   const [action = defaultAction, requestedVersion, extra] = positionals
   if (!RELEASE_COMMANDS.has(action)) throw new Error('Choose patch, minor, major, beta or tag after npm run release --.')
@@ -53,23 +79,44 @@ function parseReleaseArgs (args: string[]) {
     if (action !== 'tag') throw new Error('Only tag accepts --commit.')
     if (!COMMIT_PATTERN.test(followUp)) throw new Error('Expected a full commit SHA after --commit.')
   }
-  return { action, dryRun, requestedVersion, followUp }
+  const supportsPre = action !== 'tag' && action !== 'beta'
+  if (pre !== undefined && !supportsPre) throw new Error('Only patch, minor and major accept --pre.')
+  return { action, dryRun, requestedVersion, followUp, pre }
 }
 
-function planVersion (action: string, current: string, requested?: string) {
-  const version = action === 'tag' ? (requested ?? current).replace(/^v/, '') : bumpVersion(action, current)
-  if (!VERSION_PATTERN.test(version)) throw new Error('Expected a stable or beta version.')
+function planVersion (action: string, current: string, requested?: string, pre?: string) {
+  const version = action === 'tag' ? (requested ?? current).replace(/^v/, '') : bumpVersion(action, current, pre)
+  if (!VERSION_PATTERN.test(version)) throw new Error(`Unsupported release version ${version}.`)
+  const missingPrerelease = pre !== undefined && !version.includes('-')
+  if (missingPrerelease) throw new Error('Expected release-it to produce a prerelease version.')
   return version
 }
 
-function bumpVersion (action: string, current: string) {
-  const prerelease = current.split('+', 1)[0].includes('-')
-  if (prerelease && (action === 'patch' || action === 'minor')) {
-    throw new Error('Use npm run release -- major to promote a beta to stable.')
+function bumpVersion (action: string, current: string, pre?: string) {
+  if (pre !== undefined) {
+    const label = pre === 'undefined' ? undefined : pre
+    const increment = prereleaseIncrement(action, current, label)
+    const flag = label === undefined ? '--preRelease' : `--preRelease=${label}`
+    const version = releaseIt([increment, flag, '--no-git', '--release-version'])
+    return version
   }
+  const prerelease = current.split('+', 1)[0].includes('-')
   const increment = prerelease ? 'prerelease' : 'premajor'
   const args = action === 'beta' ? [increment, '--preRelease=beta'] : [action]
   return releaseIt([...args, '--no-git', '--release-version'])
+}
+
+function prereleaseIncrement (action: string, current: string, label?: string) {
+  const [, , , , currentLabel, revision] = VERSION_PATTERN.exec(current) ?? []
+  const currentOrder = prereleaseOrder(currentLabel)
+  const requestedOrder = prereleaseOrder(label)
+  const canAdvance = revision !== undefined && requestedOrder >= currentOrder
+  if (!canAdvance) return action
+
+  const stable = releaseIt([action, '--no-git', '--release-version'])
+  const [base] = current.split('-', 1)
+  const increment = stable === base ? 'prerelease' : action
+  return increment
 }
 
 function preview (action: string, version: string, followUp?: string) {
@@ -222,6 +269,54 @@ function releaseIt (args: string[], options?: ExecOptions) {
   return run(process.execPath, [binary, ...args], options)
 }
 
+function verifyRelease (env: NodeJS.ProcessEnv) {
+  const { RELEASE_TAG: tag, DEFAULT_BRANCH: defaultBranch, GITHUB_OUTPUT: output } = env
+  const hasMetadata = tag && defaultBranch && output
+  if (!hasMetadata) throw new Error('Missing release verification metadata.')
+
+  const { major, prerelease, distTag } = readReleaseManifest(tag)
+  const commit = git('rev-parse', 'HEAD')
+  const taggedCommit = git('rev-parse', `refs/tags/${tag}^{commit}`)
+  if (commit !== taggedCommit) throw new Error(`Tag ${tag} does not point to the checkout.`)
+
+  const maintenanceBranch = prerelease ? undefined : `v${major}.x`
+  if (!isOnReleaseBranch(commit, defaultBranch, maintenanceBranch)) {
+    throw new Error(`Tag ${tag} must point to a commit on a release branch.`)
+  }
+  fs.appendFileSync(output, `commit=${commit}\ndist-tag=${distTag}\nprerelease=${prerelease}\n`)
+}
+
+function readReleaseManifest (tag: string) {
+  const text = fs.readFileSync('package.json', 'utf8')
+  const { version, publishConfig }: { version: string, publishConfig?: { tag?: unknown } } = JSON.parse(text)
+  const parts = VERSION_PATTERN.exec(version)
+  const validRelease = parts && tag === `v${version}`
+  if (!validRelease) throw new Error(`Tag ${tag} does not match package version ${version}.`)
+
+  const [, major, , , label, revision] = parts
+  const prerelease = revision !== undefined
+  // The v2.x branch publishes patches to latest-2 so npm install koa stays on the current major.
+  const stableTag = publishConfig?.tag ?? 'latest'
+  const prereleaseTag = label ?? 'next'
+  const distTag = prerelease ? prereleaseTag : stableTag
+  const tagIsString = typeof distTag === 'string'
+  const validTag = tagIsString && distTag.length > 0 && !/\s/.test(distTag)
+  if (!validTag) throw new Error(`Invalid npm dist-tag: ${JSON.stringify(distTag)}`)
+  const release = { major, prerelease, distTag }
+  return release
+}
+
+function isOnReleaseBranch (commit: string, defaultBranch: string, maintenanceBranch?: string) {
+  const branches = maintenanceBranch ? [defaultBranch, maintenanceBranch] : [defaultBranch]
+  const onReleaseBranch = branches.some(branch => {
+    const ref = `refs/remotes/origin/${branch}`
+    const result = childProcess.spawnSync('git', ['merge-base', '--is-ancestor', commit, ref], { stdio: 'ignore' })
+    const isAncestor = result.status === 0
+    return isAncestor
+  })
+  return onReleaseBranch
+}
+
 async function publishRelease (env: NodeJS.ProcessEnv) {
   const { RELEASE_TAG: tag, RELEASE_COMMIT: commit, DIST_TAG: distTag, TARBALL: tarball, INTEGRITY: integrity } = env
   if (!tag || !commit || !distTag || !tarball || !integrity) throw new Error('Missing release metadata.')
@@ -263,10 +358,16 @@ function isNewer (version: string, current: string) {
 }
 
 function versionParts (version: string) {
-  if (!VERSION_PATTERN.test(version)) throw new Error(`Unsupported version on npm: ${version}.`)
-  const [major, minor, patch, beta] = version.split(/\.|-beta\./)
-  const stable = beta === undefined ? 1n : 0n
-  return [BigInt(major), BigInt(minor), BigInt(patch), stable, BigInt(beta ?? '0')]
+  const parts = VERSION_PATTERN.exec(version)
+  if (!parts) throw new Error(`Unsupported version on npm: ${version}.`)
+  const [, major, minor, patch, label, revision] = parts
+  const order = revision === undefined ? PRERELEASE_ORDER.size : prereleaseOrder(label)
+  return [BigInt(major), BigInt(minor), BigInt(patch), BigInt(order), BigInt(revision ?? '0')]
+}
+
+function prereleaseOrder (label?: string) {
+  const order = PRERELEASE_ORDER.get(label) ?? -1
+  return order
 }
 
 async function npmMetadata (retries = 0) {

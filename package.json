@@ -72,7 +72,7 @@
       "pushRepo": "origin",
       "pushArgs": ["--no-follow-tags"]
     },
-    "npm": { "publish": false }
+    "npm": { "publish": false, "tag": "next" }
   },
   "keywords": [
     "web",
