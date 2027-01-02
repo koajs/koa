@@ -24,8 +24,16 @@ Node.js 18 and 20 may still work, but we no longer test them.
 
 Use Node.js 26 to develop Koa.
 
+Install the current stable release.
+
 ```sh
 npm install koa
+```
+
+To try Koa v4, currently in beta:
+
+```sh
+npm install koa@beta
 ```
 
 ## Hello Koa
