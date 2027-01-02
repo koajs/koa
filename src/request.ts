@@ -131,14 +131,15 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
   },
 
   get host () {
-    const proxy = this.app.proxy
-    let host = proxy && this.get(HEADER.forwardedHost)
+    const forwardedHost = this.app.proxy && this.get(HEADER.forwardedHost)
+    // Ignore empty list elements before falling back to the original host.
+    let host = forwardedHost ? splitCommaSeparatedValues(forwardedHost).find(value => value) : undefined
     if (!host) {
       if (this.req.httpVersionMajor >= HTTP_2) host = this.get(HEADER.authority)
       if (!host) host = this.get(HEADER.host)
+      if (!host) return ''
+      host = splitCommaSeparatedValues(host, 1)[0]
     }
-    if (!host) return ''
-    host = splitCommaSeparatedValues(host, 1)[0]
     if (host.includes(HOST_USERINFO_SEPARATOR)) {
       try {
         host = new URL(`${HTTP_ORIGIN_PREFIX}${host}`).host
