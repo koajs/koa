@@ -21,8 +21,11 @@ import Koa, { HttpError, type DefaultContext, type DefaultState, type Parameteri
 import Application, { createHttpError } from 'koa/lib/application'
 import { isHttpError } from 'koa/lib/application.js'
 import context from 'koa/lib/context'
+import contextJs from 'koa/lib/context.js'
 import request from 'koa/lib/request'
+import requestJs from 'koa/lib/request.js'
 import response from 'koa/lib/response'
+import responseJs from 'koa/lib/response.js'
 
 declare module 'koa' {
   interface DefaultState {
@@ -173,6 +176,9 @@ assert.strictEqual(app.context.get, context.get)
 assert.strictEqual(app.context.set, context.set)
 assert.strictEqual(app.request.get, request.get)
 assert.strictEqual(app.response.set, response.set)
+assert.strictEqual(contextJs, context)
+assert.strictEqual(requestJs, request)
+assert.strictEqual(responseJs, response)
 
 function checkServerTypes (onListening: () => void) {
   const handler = app.callback()
