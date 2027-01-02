@@ -48,9 +48,7 @@
     "sponsors": "node scripts/contributors/index.ts sponsors",
     "contributors": "node scripts/contributors/index.ts",
     "preversion": "node scripts/contributors/index.ts",
-    "release": "NPM_CONFIG_GIT_TAG_VERSION=false release-it",
-    "release:major:prerelease": "npm run release -- premajor",
-    "release:prerelease": "npm run release -- prerelease",
+    "release": "node scripts/release/index.ts",
     "build": "tsdown",
     "postbuild": "gen-esm-wrapper . ./dist/koa.mjs",
     "prepare": "npm run build"
@@ -66,7 +64,14 @@
   },
   "repository": "koajs/koa",
   "release-it": {
-    "git": false,
+    "git": {
+      "requireBranch": "release/v*",
+      "requireUpstream": false,
+      "commitMessage": "chore(release): v${version}",
+      "tag": false,
+      "pushRepo": "origin",
+      "pushArgs": ["--no-follow-tags"]
+    },
     "npm": { "publish": false }
   },
   "keywords": [

@@ -1,14 +1,23 @@
 # Contributing to Koa
 
+Hello, thanks for your interest in Koa! Glad to have you here.
+
+## Methodology
+
+- Less is more. Start with a problem or use case you can show. Use what Koa already has and make the smallest change that helps. [YAGNI](https://martinfowler.com/bliki/Yagni.html)
+- Read the existing code and ask why it works the way it does. Show what improved with a test that now passes, a benchmark, or a concrete before-and-after example. [Pragmatic optimization](https://arxiv.org/abs/1912.02071)
+- **Parse, Don’t Validate.** Parse raw input once and pass the result through. If several paths check the same header, URL, or option, give them a parsed value they can use directly. Keep state changes explicit and avoid unnecessary mutation. [TypeScript examples](https://cekrem.github.io/posts/parse-dont-validate-typescript/)
+- Back up security concerns by describing the affected behavior and its impact.
+
 ## Pull requests
 
 Keep each pull request to [one change](https://testing.googleblog.com/2024/07/in-praise-of-small-pull-requests.html).
 [Submit unrelated refactors separately](https://google.github.io/eng-practices/review/developer/small-cls.html#separate-out-refactorings).
 
-Keep descriptions and comments short. Explain what changed and why in a sentence or two.
-Link to the issue for background.
+Keep descriptions and comments short and readable for human. Explain what changed and why in a sentence or two.
+Don't flood users with links or code comments. Your work should justify itself.
 
-Aim for one commit per change, including tests and docs.
+Aim for one commit per change, including tests. Less is more.
 Group related review edits into one follow-up commit.
 Maintainers can [squash commits when merging](https://docs.github.com/en/pull-requests/reference/pull-request-merges#squash-and-merge-your-commits).
 
@@ -17,7 +26,9 @@ Run `npm test` and `npm run lint`.
 ## Behavior changes and tests
 
 Before changing a test, link to the docs or a maintainer decision that explains the expected behavior.
-Never [change an assertion just to match the implementation](https://testing.googleblog.com/2015/01/testing-on-toilet-change-detector-tests.html).
+Test observable behavior and skip [change-detector tests](https://testing.googleblog.com/2015/01/testing-on-toilet-change-detector-tests.html).
+Use deterministic fixtures and derive time-sensitive dates from a controlled test clock. [Node.js date mocks](https://nodejs.org/api/test.html#dates)
+Keep the inputs and expected outcomes that matter visible in each test.
 
 Use [test-driven development (TDD)](https://martinfowler.com/bliki/TestDrivenDevelopment.html) for one behavior at a time.
 
@@ -37,7 +48,8 @@ Aim for a 1:1 match by module across `src/`, `lib/` and `tests/unit/`.
 For example, edit `src/request.ts` and test it in `tests/unit/request/`.
 `npm test` generates `lib/request.js`. Never edit `lib/` by hand.
 
-Add code comments only when a human explicitly requests them.
+Probably never add code comments.
+You should rarely need to update docs for your change.
 
 ## TypeScript
 
@@ -46,26 +58,25 @@ Add code comments only when a human explicitly requests them.
 - Use only [erasable TypeScript syntax](https://www.typescriptlang.org/tsconfig/erasableSyntaxOnly.html).
   Use `type Protocol = 'http' | 'https'`. An `enum` generates runtime code.
 
-## Major releases
+## Releasing
 
-When `master` documents an unreleased major version, add a [preview notice](https://docs.readthedocs.com/platform/stable/versions.html#version-warning-notifications)
-above [Installation](../Readme.md#installation) linking to the current npm release's README.
-Remove the notice in the release commit.
+Start on a clean, up-to-date `master` with `gh` signed in and `origin` set to
+`koajs/koa`. Use a [Node.js version supported by release-it](https://github.com/release-it/release-it#installation).
 
-Run `npm run release:major:prerelease` from a stable version to start the next
-major's numeric prerelease series. Run `npm run release:prerelease` to increment
-an existing prerelease. Run `npm run release -- major` for a stable major
-release. Add `-- --release-version` to preview the version.
+```sh
+npm run release -- beta --dry-run
+npm run release -- beta
+```
 
-release-it updates `package.json` and `package-lock.json` and runs the
-contributor hook. Review and merge the release changes into the default
-branch. Run `npm run contributors -- --check` on the merged commit. If the
-credits are stale, run `npm run contributors`, merge the refresh, and recheck.
-Tag the checked commit as `v<version>` and push the tag.
+Use `patch`, `minor`, or `major` in place of `beta` for a stable release. Run
+`beta` again for the next beta, or use `major` to make it stable.
+Remove any preview notice from the README before releasing the stable major.
 
-The [npm publish workflow](workflows/npm-publish.yml) tests the release tarball
-and publishes it using npm trusted publishing. Prereleases publish to `next`.
-Stable versions use npm's publishing configuration for the tagged commit.
+The command opens the release PR, waits for the package integration check, and tags the merge.
+[Publishing](workflows/npm-publish.yml) puts betas on `koa@beta`.
+Stable releases go live on npm before you review and publish the GitHub draft.
 
-After npm publishes, open the draft GitHub release for the tag. Review the
-generated notes, highlight any migration steps, and publish the draft.
+If the command stops, finish the PR from `release/v<version>`. Refresh credits
+with `npm run contributors` if the check flags them. From updated `master`, run
+`npm run release -- tag <version>` after it merges. If a follow-up PR fixes
+credits, append `--commit <sha>` with its merge commit.

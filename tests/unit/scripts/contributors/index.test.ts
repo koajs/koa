@@ -4,7 +4,8 @@ const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const childProcess = require('node:child_process')
-const { credits, refreshAuthors, loadSupporters, updateSection, updateContributors } = require('#contributors/index')
+const { credits, refreshAuthors, loadSupporters, updateSection, updateContributors, checkReleaseCredits } = require('#contributors/index')
+const { mergeCommit } = require('../../../utils/constants.ts')
 
 const readme = [
   'Intro', '<!-- backers:start -->', 'Old backers', '<!-- backers:end -->',
@@ -47,13 +48,19 @@ function mockCredits (t, original = readme) {
 }
 
 describe('Release history', () => {
-  it('uses HEAD without consulting other release tags during preversion', async t => {
-    const { exec } = mockCredits(t)
+  it('credits earlier maintenance releases during preversion', async t => {
+    const { exec, files } = mockCredits(t)
     const env = { npm_lifecycle_event: 'preversion', npm_config_git_tag_version: 'false' }
+    const ref = 'refs/tags/v2.12.0'
+    const credit = 'Dev <dev@example.org>\n'
+    const fallback = { 'rev-parse': 'false', log: '100\n', 'for-each-ref': `90 ${ref}\n` }
+    exec.mock.mockImplementation((command, args, { input }) => {
+      if (args[0] === 'check-mailmap') return input
+      if (args[0] === 'shortlog') return args.includes(ref) ? `  1\t${credit}` : ''
+      return fallback[args[0]]
+    })
     await updateContributors(undefined, env)
-    const args = exec.mock.calls.map(call => call.arguments[1])
-    assert.equal(args.some(([action]) => action === 'for-each-ref'), false)
-    assert.equal(args.find(([action]) => action === 'shortlog').at(-1), 'HEAD')
+    assert.equal(files.get('AUTHORS'), credit)
   })
 
   it('rejects a shallow checkout instead of crediting incomplete history', t => {
@@ -69,6 +76,24 @@ describe('Release history', () => {
     const shortlog = exec.mock.calls.find(call => call.arguments[1][0] === 'shortlog')
     const args = shortlog.arguments[1]
     assert.deepEqual(args.slice(args.indexOf('HEAD')), ['HEAD', 'refs/tags/2.0.0', 'refs/tags/v3.0.0'])
+  })
+
+  it('reads author history and its tag cutoff from the release commit', t => {
+    const commit = mergeCommit
+    const git = { 'rev-parse': 'false', 'check-mailmap': '', log: '100\n', 'for-each-ref': '', shortlog: '' }
+    const exec = t.mock.method(childProcess, 'execFileSync', (command, args) => {
+      if (args[1] === '--absolute-git-dir') return '.git\n'
+      if (args.includes('check-mailmap') || args.includes('shortlog')) return ''
+      return git[args[0]]
+    })
+    refreshAuthors('', commit)
+    const args = exec.mock.calls.map(call => call.arguments[1])
+    assert.equal(args.find(([action]) => action === 'log').at(-1), commit)
+    const shortlog = args.find(args => args.includes('shortlog'))
+    assert.equal(shortlog.at(-1), commit)
+    for (const command of [shortlog, args.find(args => args.includes('check-mailmap'))]) {
+      assert.ok(command.includes(`mailmap.blob=${commit}:.mailmap`))
+    }
   })
 })
 
@@ -404,6 +429,26 @@ describe('Release tagging settings', () => {
 })
 
 describe('Release checks', () => {
+  it('checks committed credits without reading or changing the worktree copies', async t => {
+    const commit = mergeCommit
+    const { exec, fetch, files, write } = mockCredits(t)
+    fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }))
+    files.set('AUTHORS', 'Ada <ada@example.org>\n')
+    const git = { 'rev-parse': 'false', log: '100\n', 'for-each-ref': '', shortlog: '  1\tAda <ada@example.org>\n' }
+    exec.mock.mockImplementation((command, args, { input }) => {
+      const [action, path] = args
+      if (path === '--absolute-git-dir') return '.git\n'
+      if (args.includes('check-mailmap')) return input
+      if (args.includes('shortlog')) return git.shortlog
+      if (action === 'show') return path === `${commit}:Readme.md` ? readme : ''
+      return git[action]
+    })
+    await assert.rejects(checkReleaseCredits(commit), /Stale credits in AUTHORS/)
+    const reads = exec.mock.calls.map(call => call.arguments[1]).filter(([action]) => action === 'show')
+    assert.deepEqual(reads, [['show', `${commit}:AUTHORS`], ['show', `${commit}:Readme.md`]])
+    assert.equal(write.mock.callCount(), 0)
+  })
+
   it('checks for stale credits without writing files, including before automatic tagging', async t => {
     const { write } = mockCredits(t)
     await assert.rejects(updateContributors('--check'), /npm run contributors/)

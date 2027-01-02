@@ -1,7 +1,7 @@
 import childProcess from 'node:child_process'
 import { format, isDeepStrictEqual } from 'node:util'
 import {
-  GIT, GIT_OPTIONS, SHALLOW_ARGS, SHALLOW_RESULT, MAILMAP_ARGS, HEAD_DATE_ARGS, SHORTLOG_ARGS, RELEASE_TAG_ARGS,
+  GIT, GIT_OPTIONS, SHALLOW_ARGS, SHALLOW_RESULT, MAILMAP_ARGS, COMMIT_DATE_ARGS, SHORTLOG_ARGS, RELEASE_TAG_ARGS,
   LINE_BREAK, AUTHOR_CONTACT, AUTHOR_PROFILE, AUTHOR_EMAILS, SHORTLOG_COUNT_PREFIX, GITHUB_PROFILE, CONTACT_TEMPLATE,
   BOT_NAMES, BOT_EMAILS, BOT_ACCOUNT, GITHUB_BOT_EMAIL, GITHUB_NOREPLY,
   FEED_URL, REQUEST_TIMEOUT_MS, FETCH_OPTIONS, PROFILE_URL, AVATAR_URL, HTTPS, SORT_LOCALE,
@@ -26,14 +26,16 @@ interface ContributorPage {
 
 export class OpenCollectiveUnavailable extends Error {}
 
-export function refreshAuthors (input: string, preversion = false) {
+export function refreshAuthors (input: string, commit?: string) {
   const { execFileSync } = childProcess
   const shallow = execFileSync(GIT, SHALLOW_ARGS, GIT_OPTIONS)
   if (shallow.trim() === SHALLOW_RESULT) throw new Error(ERRORS.shallow)
 
-  const { previous, mappedAliases } = mapAuthors(input)
-  const tags = preversion ? [] : releaseTags()
-  const log = execFileSync(GIT, [...SHORTLOG_ARGS, ...tags], GIT_OPTIONS)
+  const mailmap = commit ? commitMailmapArgs(commit) : []
+  const { previous, mappedAliases } = mapAuthors(input, mailmap)
+  const revision = commit ?? 'HEAD'
+  const tags = releaseTags(revision)
+  const log = execFileSync(GIT, [...mailmap, ...SHORTLOG_ARGS, revision, ...tags], GIT_OPTIONS)
   const history = log.replace(SHORTLOG_COUNT_PREFIX, '')
   const authors = credits(previous, history, mappedAliases)
   return authors
@@ -93,7 +95,12 @@ export function updateSection (readme: string, group: Group, accounts: Account[]
   return result
 }
 
-function mapAuthors (input: string) {
+function commitMailmapArgs (commit: string) {
+  const directory = childProcess.execFileSync(GIT, ['rev-parse', '--absolute-git-dir'], GIT_OPTIONS).trim()
+  return ['-C', directory, '--bare', '-c', 'mailmap.file=', '-c', `mailmap.blob=${commit}:.mailmap`]
+}
+
+function mapAuthors (input: string, mailmap: string[]) {
   const profiles = new Map<string, string>()
   const contacts = new Set<string>()
   for (const line of input.split(LINE_BREAK)) {
@@ -106,7 +113,7 @@ function mapAuthors (input: string) {
   )
   const addresses = [...contacts, ...aliases].join('\n')
   const options = { ...GIT_OPTIONS, input: addresses }
-  const mapped = childProcess.execFileSync(GIT, MAILMAP_ARGS, options).split(LINE_BREAK)
+  const mapped = childProcess.execFileSync(GIT, [...mailmap, ...MAILMAP_ARGS], options).split(LINE_BREAK)
   const previous = [...profiles.keys(), ...mapped.slice(0, contacts.size)].join('\n')
   const mappedAliases = mapped.slice(contacts.size).join('\n')
   const result = { previous, mappedAliases }
@@ -195,9 +202,9 @@ function mergeContacts (profile: string, emails: string[]) {
   return merged
 }
 
-function releaseTags () {
+function releaseTags (commit: string) {
   const { execFileSync } = childProcess
-  const timestamp = execFileSync(GIT, HEAD_DATE_ARGS, GIT_OPTIONS)
+  const timestamp = execFileSync(GIT, [...COMMIT_DATE_ARGS, commit], GIT_OPTIONS)
   const cutoff = Number(timestamp)
   const refs = execFileSync(GIT, RELEASE_TAG_ARGS, GIT_OPTIONS)
   const releases = refs.split(LINE_BREAK).map(line => line.split(' '))
