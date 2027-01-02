@@ -1,6 +1,6 @@
 {
   "name": "koa",
-  "version": "3.3.1",
+  "version": "4.0.0-beta.0",
   "description": "Koa web app framework",
   "main": "lib/application.js",
   "types": "lib/application.d.ts",
@@ -54,13 +54,20 @@
     "prepare": "npm run build"
   },
   "tsdown": {
-    "entry": ["src/application.ts", "src/context.ts", "src/request.ts", "src/response.ts"],
+    "entry": [
+      "src/application.ts",
+      "src/context.ts",
+      "src/request.ts",
+      "src/response.ts"
+    ],
     "format": "cjs",
     "target": "node22",
     "outDir": "lib",
     "fixedExtension": false,
     "unbundle": true,
-    "dts": { "typecheck": true }
+    "dts": {
+      "typecheck": true
+    }
   },
   "repository": "koajs/koa",
   "release-it": {
@@ -70,9 +77,14 @@
       "commitMessage": "chore(release): v${version}",
       "tag": false,
       "pushRepo": "origin",
-      "pushArgs": ["--no-follow-tags"]
+      "pushArgs": [
+        "--no-follow-tags"
+      ]
     },
-    "npm": { "publish": false, "tag": "next" }
+    "npm": {
+      "publish": false,
+      "tag": "next"
+    }
   },
   "keywords": [
     "web",
