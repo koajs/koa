@@ -142,8 +142,6 @@
     "oxlint": "^1.99.0",
     "oxlint-tsgolint": "^7.1.2000",
     "release-it": "21.3.0",
-    "snazzy": "^9.0.0",
-    "standard": "^17.1.2",
     "supertest": "^7.1.1",
     "tinybench": "6.2.6",
     "tsdown": "^0.23.11",
