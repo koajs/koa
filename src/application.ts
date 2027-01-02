@@ -265,9 +265,15 @@ function respondHead<State> (ctx: KoaContext<State>) {
   const { res, response } = ctx
   const needsLength = !res.headersSent && !response.has(HEADER.contentLength)
   if (needsLength) {
-    const { length } = response
-    const knownLength = length !== undefined && Number.isInteger(length)
-    if (knownLength) ctx.length = length
+    const useStatusMessage = ctx.body == null && !response._explicitNullBody &&
+      !response.has(HEADER.contentType) && !response.has(HEADER.transferEncoding)
+    if (useStatusMessage) {
+      prepareStatusMessage(ctx, ctx.status)
+    } else {
+      const { length } = response
+      const knownLength = length !== undefined && Number.isInteger(length)
+      if (knownLength) ctx.length = length
+    }
   }
   handleUnpipedStreamErrors(ctx)
   response._removeConflictingHeaders()
@@ -283,13 +289,17 @@ function respondStatus<State> (ctx: KoaContext<State>, status: number) {
     return res.end()
   }
 
+  return res.end(prepareStatusMessage(ctx, status))
+}
+
+function prepareStatusMessage<State> (ctx: KoaContext<State>, status: number) {
   const http2 = ctx.req.httpVersionMajor >= HTTP_2
   const message = http2 ? String(status) : ctx.message || String(status)
-  if (!res.headersSent) {
+  if (!ctx.res.headersSent) {
     ctx.type = BODY_TYPE.text
     ctx.length = Buffer.byteLength(message)
   }
-  return res.end(message)
+  return message
 }
 
 function respondBody<State> (ctx: KoaContext<State>, body: unknown) {
