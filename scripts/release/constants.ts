@@ -8,3 +8,7 @@ export const PULL_REQUEST_FIELDS = 'headRefOid,baseRefName,baseRefOid,state,merg
 export const RELEASE_PACKAGE_CHECK = { name: 'Release package', workflowName: 'Node.js CI' }
 export const POLL_INTERVAL_MS = 30_000
 export const MERGE_TIMEOUT_MS = 90 * 60 * 1000
+export const NPM_PROPAGATION_TIMEOUT_MS = 3 * 60 * 1000
+export const NPM_POLL_INTERVAL_MS = 10_000
+export const NPM_REQUEST_TIMEOUT_MS = 10_000
+export const NPM_FINAL_CHECK_TIMEOUT_MS = 2_000

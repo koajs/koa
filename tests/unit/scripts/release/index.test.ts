@@ -12,7 +12,7 @@ const {
   releaseUrl, masterRefspec, releasePrView,
   stableVersion, nextMajor, betaVersion, nextBeta,
   prereleasePreviews, tagPreviews, invalidReleaseCommands, prereleaseContinuationPreviews,
-  tarball, integrity
+  tarball, integrity, npmVisibilityDelayMs, npmVerificationBudgetMs, npmSlowRequestMs
 } = require('../../../utils/constants.ts')
 const { MERGE_TIMEOUT_MS } = require('../../../../scripts/release/constants.ts')
 const { main, runRelease, verifyRelease, publishRelease } = require('../../../../scripts/release/index.ts')
@@ -542,13 +542,65 @@ it('fails before publishing when the registry response cannot be trusted', async
   }
 })
 
+function mockPropagationClock (t: import('node:test').TestContext) {
+  const apis: ['Date'] = ['Date']
+  t.mock.timers.enable({ apis, now: 0 })
+  t.mock.method(timers, 'setTimeout', (delay: number) => {
+    t.mock.timers.tick(delay)
+  })
+}
+
+it('waits for a delayed npm dist-tag after publishing once', async t => {
+  mockPropagationClock(t)
+  const before = npmMetadata('beta', betaVersion)
+  const published = npmMetadata('beta', nextBeta)
+  const staleChannel = { ...published, 'dist-tags': before['dist-tags'] }
+  const exec = mockPublish(t)
+  globalThis.fetch.mock.mockImplementation(() => {
+    const metadata = Date.now() >= npmVisibilityDelayMs ? published : staleChannel
+    const response = Promise.resolve(Response.json(metadata))
+    return response
+  })
+  const initialResponse = Promise.resolve(Response.json(before))
+  globalThis.fetch.mock.mockImplementationOnce(() => initialResponse)
+
+  await publishRelease(publication(nextBeta, 'beta'))
+  assert.deepEqual(exec.mock.calls.map(call => call.arguments[0]), ['gh', 'npm'])
+})
+
 it('fails when npm accepts the tarball but the requested channel never moves', async t => {
-  t.mock.method(timers, 'setTimeout', async () => undefined)
+  mockPropagationClock(t)
   const before = npmMetadata('latest', stableVersion)
   const staleChannel = { ...npmMetadata('latest', nextMajor), 'dist-tags': before['dist-tags'] }
   const exec = mockPublish(t)
   globalThis.fetch.mock.mockImplementation(async () => Response.json(staleChannel))
   globalThis.fetch.mock.mockImplementationOnce(async () => Response.json(before))
   await assert.rejects(publishRelease(publication(nextMajor, 'latest')), /npm has not reported the expected tarball on latest/)
+  assert.deepEqual(exec.mock.calls.map(call => call.arguments[0]), ['gh', 'npm'])
+})
+
+it('counts slow registry requests against the npm verification budget', async t => {
+  mockPropagationClock(t)
+  let requestTimeout = 0
+  t.mock.method(AbortSignal, 'timeout', (delay: number) => {
+    requestTimeout = delay
+    const { signal } = new AbortController()
+    return signal
+  })
+  const before = npmMetadata('latest', stableVersion)
+  const initialResponse = Promise.resolve(Response.json(before))
+  const timeoutError = new Error('Registry request timed out')
+  const exec = mockPublish(t)
+  globalThis.fetch.mock.mockImplementation(() => {
+    const elapsed = Math.min(requestTimeout, npmSlowRequestMs)
+    t.mock.timers.tick(elapsed)
+    const response = Promise.reject(timeoutError)
+    return response
+  })
+  globalThis.fetch.mock.mockImplementationOnce(() => initialResponse)
+
+  await assert.rejects(publishRelease(publication(nextMajor, 'latest')), /npm has not reported the expected tarball on latest/)
+  assert.equal(Date.now(), npmVerificationBudgetMs)
+  assert.ok(requestTimeout < npmSlowRequestMs)
   assert.deepEqual(exec.mock.calls.map(call => call.arguments[0]), ['gh', 'npm'])
 })

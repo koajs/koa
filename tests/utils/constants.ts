@@ -60,11 +60,14 @@ const prereleaseContinuationPreviews = [
 
 const tarball = Buffer.from('tested tarball')
 const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`
+const npmVisibilityDelayMs = 175_000
+const npmVerificationBudgetMs = 180_000
+const npmSlowRequestMs = 9_500
 
 module.exports = {
   baseCommit, latestBase, originalCommit, updatedCommit, replacedCommit, mergeCommit,
   releaseUrl, masterRefspec, releasePrView,
   stableVersion, nextMajor, betaVersion, nextBeta,
   prereleasePreviews, tagPreviews, invalidReleaseCommands, prereleaseContinuationPreviews,
-  tarball, integrity
+  tarball, integrity, npmVisibilityDelayMs, npmVerificationBudgetMs, npmSlowRequestMs
 }
