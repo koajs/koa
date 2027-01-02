@@ -274,21 +274,33 @@ server.listen(3000);
 
 ## Server-Sent Events
 
-An example of using server-sent events with Koa:
+This example uses `@koa/bodyparser` to read a `message` from a JSON POST request
+and streams the reply as server-sent events.
+
+This example is for local use only. Each request can incur OpenAI API charges.
+Add authentication and rate limits before exposing the endpoint to others.
 
 ```js
 import { PassThrough } from 'node:stream'
 import OpenAI from 'openai'
 import Koa from 'koa'
+import { bodyParser } from '@koa/bodyparser'
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
 })
 
 const app = new Koa()
+app.use(bodyParser({
+  parsedMethods: ['POST'],
+  enableTypes: ['json'],
+  jsonLimit: '100kb',
+}))
 
 app.use(async (ctx, next) => { // TODO: use your favorite routing library
-  const { message } = await ctx.request.json() // this example uses koa-body-parsers
+  if (ctx.method !== 'POST') return next()
+  const { message } = ctx.request.body
+  ctx.assert(typeof message === 'string' && message.trim(), 400, 'A message is required')
 
   const stream = await openai.chat.completions.create({
     model: 'gpt-4o-mini',
@@ -315,5 +327,5 @@ app.use(async (ctx, next) => { // TODO: use your favorite routing library
   })().catch((err) => app.emit('error', err))
 })
 
-app.listen(3000)
+app.listen(3000, '127.0.0.1')
 ```
