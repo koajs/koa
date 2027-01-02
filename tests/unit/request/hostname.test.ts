@@ -89,6 +89,45 @@ describe('req.hostname', () => {
     })
   })
 
+  describe('with URL delimiters in host', () => {
+    const invalidHosts = [
+      'evil.com\\.trusted.com',
+      'evil.com/.trusted.com',
+      'evil.com?.trusted.com',
+      'evil.com#.trusted.com',
+      'evil.com:443\\.trusted.com',
+      'evil.com\\@trusted.com',
+      'evil.com .trusted.com',
+      'evil.com%2f.trusted.com',
+      'evil.com%5c.trusted.com',
+      'evil.com%3f.trusted.com',
+      'evil.com%23.trusted.com',
+      'evil.com%20.trusted.com'
+    ]
+    invalidHosts.forEach(host => {
+      it(`should reject ${JSON.stringify(host)}`, () => {
+        const req = request({ url: '/reset' })
+        req.header.host = host
+        assert.strictEqual(req.host, '')
+        assert.strictEqual(req.hostname, '')
+        assert.deepStrictEqual(req.subdomains, [])
+
+        req.header.host = 'trusted.com'
+        req.app.proxy = true
+        req.header['x-forwarded-host'] = `${host}, trusted.com`
+        assert.strictEqual(req.host, '')
+        assert.strictEqual(req.hostname, '')
+      })
+    })
+
+    it('should reject delimiters in :authority on HTTP/2', () => {
+      const req = request({ httpVersionMajor: 2, httpVersion: '2.0' })
+      req.header[':authority'] = 'evil.com\\.trusted.com'
+      req.header.host = 'trusted.com'
+      assert.strictEqual(req.hostname, '')
+    })
+  })
+
   describe('when X-Forwarded-Host is present', () => {
     describe('and proxy is not trusted', () => {
       it('should be ignored', () => {

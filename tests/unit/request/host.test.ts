@@ -138,4 +138,15 @@ describe('req.host', () => {
       assert.strictEqual(req.host, '')
     })
   })
+
+  describe('with percent-encoded Host header', () => {
+    it('should preserve explicit port 80 on HTTPS requests', () => {
+      const req = request({ url: '/reset' })
+      req.socket.encrypted = true
+      req.header.host = '%65xample.com:80'
+      assert.strictEqual(req.host, 'example.com:80')
+      assert.strictEqual(req.href, 'https://example.com:80/reset')
+      assert.strictEqual(req.URL.href, 'https://example.com:80/reset')
+    })
+  })
 })

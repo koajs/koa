@@ -37,6 +37,7 @@ export const HTTPS = 'https'
 export const PROTOCOL_SEPARATOR = '://'
 export const HTTP_ORIGIN_PREFIX = HTTP + PROTOCOL_SEPARATOR
 export const HOST_USERINFO_SEPARATOR = '@'
+export const PERCENT_ENCODING_PREFIX = '%'
 export const IPV6_OPEN_BRACKET = '['
 export const HOST_PORT_SEPARATOR = ':'
 export const DOMAIN_SEPARATOR = '.'
@@ -101,7 +102,7 @@ export const INVALID_STATUS_PREFIX = 'invalid status code: '
 export const SINGLE_VALUE_REQUIRED = 'must contain exactly one value'
 
 export const HTTP_URL_PREFIX = /^https?:\/\//i
-export const INVALID_IPV6_HOST_CHARACTERS = /[/?#\\\s]/
+export const INVALID_HOST_CHARACTERS = /[/?#\\\s]/
 export const VALID_CONTENT_LENGTH = /^[ \t]*\d+[ \t]*$/
 export const HTML_PREFIX = /^\s*</
 export const JSON_MEDIA_TYPE = /\bjson\b/i

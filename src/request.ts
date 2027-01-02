@@ -11,8 +11,8 @@ import fresh from 'fresh'
 import {
   DECIMAL_RADIX, DOMAIN_SEPARATOR, HEADER, HEADER_LIST_SEPARATOR, HOST_PORT_SEPARATOR,
   HOST_USERINFO_SEPARATOR, HTTP, HTTPS, HTTP_2, HTTP_ORIGIN_PREFIX, HTTP_URL_PREFIX,
-  IDEMPOTENT_METHODS, INVALID_IPV6_HOST_CHARACTERS, IP, IPV6_OPEN_BRACKET, METHOD,
-  PROTOCOL_SEPARATOR, QUERY_PREFIX, REFERER_HEADER, REFERRER_HEADER, REQUEST_JSON_KEYS,
+  IDEMPOTENT_METHODS, INVALID_HOST_CHARACTERS, IP, IPV6_OPEN_BRACKET, METHOD,
+  PERCENT_ENCODING_PREFIX, PROTOCOL_SEPARATOR, QUERY_PREFIX, REFERER_HEADER, REFERRER_HEADER, REQUEST_JSON_KEYS,
   STATUS, VALID_CONTENT_LENGTH
 } from './constants.js'
 import { parse as parseQuery, stringify as stringifyQuery } from './search-params.js'
@@ -139,9 +139,11 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
     }
     if (!host) return ''
     host = splitCommaSeparatedValues(host, 1)[0]
-    if (host.includes(HOST_USERINFO_SEPARATOR)) {
+    if (INVALID_HOST_CHARACTERS.test(host)) return ''
+    const needsHostNormalization = host.includes(HOST_USERINFO_SEPARATOR) || host.includes(PERCENT_ENCODING_PREFIX)
+    if (needsHostNormalization) {
       try {
-        host = new URL(`${HTTP_ORIGIN_PREFIX}${host}`).host
+        host = new URL(`${this.protocol}${PROTOCOL_SEPARATOR}${host}`).host
       } catch {
         return ''
       }
@@ -153,8 +155,6 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
     const host = this.host
     if (!host) return ''
     const isIPv6 = host[0] === IPV6_OPEN_BRACKET
-    const hasInvalidIPv6Characters = isIPv6 && INVALID_IPV6_HOST_CHARACTERS.test(host)
-    if (hasInvalidIPv6Characters) return ''
     try {
       if (isIPv6) return new URL(`${HTTP_ORIGIN_PREFIX}${host}`).hostname
       return host.split(HOST_PORT_SEPARATOR, 1)[0]
@@ -332,7 +332,9 @@ function parseRequest (req: NodeRequest) {
 
 function getRequestHref (request: KoaRequest, originalUrl: string) {
   if (HTTP_URL_PREFIX.test(originalUrl)) return originalUrl
-  const href = request.protocol + PROTOCOL_SEPARATOR + request.host + originalUrl
+  const host = request.host
+  if (!host) return ''
+  const href = request.protocol + PROTOCOL_SEPARATOR + host + originalUrl
   return href
 }
 
