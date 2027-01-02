@@ -100,7 +100,7 @@ const request: RequestPrototype & ThisType<KoaRequest> = {
   get query (): ParsedQuery {
     const str = this.querystring
     const cache = this._querycache ??= createObject<Record<string, ParsedQuery>>(null)
-    return cache[str] || (cache[str] = parseQuery(str))
+    return cache[str] || (cache[str] = parseQuery(str.startsWith(QUERY_PREFIX) ? `${QUERY_PREFIX}${str}` : str))
   },
 
   set query (obj: QueryInput) {
