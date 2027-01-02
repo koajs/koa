@@ -10,7 +10,8 @@ const timers: typeof import('node:timers/promises') = require('node:timers/promi
 const { parseArgs }: typeof import('node:util') = require('node:util')
 const {
   REPOSITORY, MASTER_REFSPEC, RELEASE_COMMANDS, ORIGIN_PATTERN, VERSION_PATTERN, COMMIT_PATTERN,
-  PULL_REQUEST_FIELDS, RELEASE_PACKAGE_CHECK, POLL_INTERVAL_MS, MERGE_TIMEOUT_MS
+  PULL_REQUEST_FIELDS, RELEASE_PACKAGE_CHECK, POLL_INTERVAL_MS, MERGE_TIMEOUT_MS,
+  NPM_PROPAGATION_TIMEOUT_MS, NPM_POLL_INTERVAL_MS, NPM_REQUEST_TIMEOUT_MS, NPM_FINAL_CHECK_TIMEOUT_MS
 }: typeof import('./constants.ts') = require('./constants.ts')
 
 const PRERELEASE_ORDER = new Map<string | undefined, number>([
@@ -370,8 +371,8 @@ function prereleaseOrder (label?: string) {
   return order
 }
 
-async function npmMetadata (retries = 0) {
-  const response = await fetchNpmRegistry(retries)
+async function npmMetadata (retries = 0, timeout = NPM_REQUEST_TIMEOUT_MS) {
+  const response = await fetchNpmRegistry(retries, timeout)
   if (!response.ok) throw new Error(`Cannot check npm release status (HTTP ${response.status}).`)
   const metadata = await response.json()
   if (!metadata || typeof metadata !== 'object' || !('versions' in metadata) || !('dist-tags' in metadata)) {
@@ -380,11 +381,12 @@ async function npmMetadata (retries = 0) {
   return metadata as NpmMetadata
 }
 
-async function fetchNpmRegistry (retries: number): Promise<Response> {
+async function fetchNpmRegistry (retries: number, timeout: number): Promise<Response> {
+  const signal = AbortSignal.timeout(timeout)
   const response = await fetch('https://registry.npmjs.org/koa', {
     headers: { accept: 'application/vnd.npm.install-v1+json' },
     cache: 'no-store',
-    signal: AbortSignal.timeout(10_000)
+    signal
   }).catch((error: unknown) => {
     if (retries === 0) throw error
   })
@@ -395,16 +397,27 @@ async function fetchNpmRegistry (retries: number): Promise<Response> {
     await response.body?.cancel().catch(() => undefined)
   }
   await timers.setTimeout(1_000)
-  return fetchNpmRegistry(retries - 1)
+  const nextResponse = fetchNpmRegistry(retries - 1, timeout)
+  return nextResponse
 }
 
 async function waitForNpm (release: Publication) {
   const { version, distTag, integrity } = release
-  for (const delay of [0, 5_000, 10_000, 15_000, 20_000]) {
-    if (delay) await timers.setTimeout(delay)
-    const metadata = await npmMetadata().catch(() => undefined)
+  const deadline = Date.now() + NPM_PROPAGATION_TIMEOUT_MS
+  const finalCheckAt = deadline - NPM_FINAL_CHECK_TIMEOUT_MS
+  let remaining = NPM_PROPAGATION_TIMEOUT_MS
+  while (remaining > 0) {
+    const finalCheck = remaining <= NPM_FINAL_CHECK_TIMEOUT_MS
+    const budget = finalCheck ? remaining : remaining - NPM_FINAL_CHECK_TIMEOUT_MS
+    const timeout = Math.min(budget, NPM_REQUEST_TIMEOUT_MS)
+    const metadata = await npmMetadata(0, timeout).catch(() => undefined)
     const published = metadata?.versions[version]
     if (published?.dist?.integrity === integrity && metadata?.['dist-tags'][distTag] === version) return
+
+    if (finalCheck) break
+    const delay = Math.min(finalCheckAt - Date.now(), NPM_POLL_INTERVAL_MS)
+    if (delay > 0) await timers.setTimeout(delay)
+    remaining = deadline - Date.now()
   }
   throw new Error(`npm has not reported the expected tarball on ${distTag} at ${version}.`)
 }
