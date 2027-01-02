@@ -19,6 +19,59 @@ describe('req.headers', () => {
     assert.deepStrictEqual(req.headers, req.req.headers)
   })
 
+  it('should normalize replacement header names to lowercase', () => {
+    const req = request()
+    const replacement = {
+      Host: 'api.example.com',
+      Accept: 'application/json',
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Length': '10',
+      'X-Custom-Headerfield': 'yes'
+    }
+
+    req.headers = replacement
+
+    assert.strictEqual(req.headers, replacement)
+    assert.deepStrictEqual(Object.keys(req.headers).sort(), [
+      'accept',
+      'content-length',
+      'content-type',
+      'host',
+      'x-custom-headerfield'
+    ])
+    assert.strictEqual(req.get('Host'), 'api.example.com')
+    assert.strictEqual(req.host, 'api.example.com')
+    assert.strictEqual(req.accepts('html', 'json'), 'json')
+    assert.strictEqual(req.type, 'text/plain')
+    assert.strictEqual(req.length, 10)
+    assert.strictEqual(req.get('x-custom-headerfield'), 'yes')
+  })
+
+  it('should keep the last value when replacement names differ only by case', () => {
+    const req = request()
+
+    req.headers = { Host: 'first.example', host: 'second.example' }
+    assert.strictEqual(req.host, 'second.example')
+
+    req.headers = { host: 'second.example', Host: 'first.example' }
+    assert.strictEqual(req.host, 'first.example')
+  })
+
+  it('should normalize HTTP/2 replacement header names and skip pseudo-headers', () => {
+    const req = request({
+      httpVersionMajor: 2,
+      stream: {},
+      headers: { ':authority': 'koa.test', accept: 'text/html' }
+    })
+
+    req.headers = { Accept: 'application/json', 'X-Test': 'yes', ':METHOD': 'POST' }
+
+    assert.strictEqual(req.get('Accept'), 'application/json')
+    assert.strictEqual(req.get('x-test'), 'yes')
+    assert.strictEqual(req.host, 'koa.test')
+    assert.strictEqual(req.headers[':method'], undefined)
+  })
+
   it('keeps HTTP/2 headers intact if reading a replacement throws', () => {
     const req = request({ httpVersionMajor: 2, stream: {}, headers: { accept: 'text/html' } })
     const replacement = {
