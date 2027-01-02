@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { ServerHttp2Stream } from 'node:http2'
 import Stream from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { debuglog, format, inspect } from 'node:util'
 import { startupSnapshot } from 'node:v8'
 import createHttpError from 'http-errors'
@@ -302,9 +303,16 @@ function respondBody<State> (ctx: KoaContext<State>, body: unknown) {
 
   const stream = getResponseStream(body)
   if (stream) {
-    return Stream.pipeline(stream, res, err => {
-      if (err && ctx.app.listenerCount(ERROR_EVENT)) ctx.onerror(err)
+    // `end: false` keeps the response open when the stream fails, so that
+    // ctx.onerror() can still send an error response if nothing was written yet
+    pipeline(stream, res, { end: false }).then(() => res.end(), err => {
+      const hasListener = ctx.app.listenerCount(ERROR_EVENT) > 0
+      // closing the socket reports the error through onFinished()
+      const isReported = res.headersSent && res.socket && !res.destroyed
+      if (res.headersSent || !hasListener) res.destroy(err)
+      if (hasListener && !isReported) ctx.onerror(err)
     })
+    return
   }
 
   const json = JSON.stringify(body)
