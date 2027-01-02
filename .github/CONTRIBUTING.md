@@ -64,16 +64,19 @@ Start on a clean, up-to-date `master` with `gh` signed in and `origin` set to
 `koajs/koa`. Use a [Node.js version supported by release-it](https://github.com/release-it/release-it#installation).
 
 ```sh
-npm run release -- beta --dry-run
-npm run release -- beta
+npm run release -- major --pre=beta --dry-run
+npm run release -- major --pre=beta
 ```
 
-Use `patch`, `minor`, or `major` in place of `beta` for a stable release. Run
-`beta` again for the next beta, or use `major` to make it stable.
+Use `patch`, `minor`, or `major` with `--pre=beta`, `--pre=alpha`, or
+`--pre`. Bare `--pre` starts at a numeric suffix such as `4.0.0-0`.
+Repeat the same bump and `--pre` option to advance a prerelease on that version line.
+On that line, `--pre=beta` promotes an alpha to its first beta.
+Omit `--pre` for a stable release.
 Remove any preview notice from the README before releasing the stable major.
 
 The command opens the release PR, waits for the package integration check, and tags the merge.
-[Publishing](workflows/npm-publish.yml) puts betas on `koa@beta`.
+[Publishing](workflows/npm-publish.yml) puts prereleases on `koa@beta`, `koa@alpha`, or `koa@next`.
 Stable releases go live on npm before you review and publish the GitHub draft.
 
 If the command stops, finish the PR from `release/v<version>`. Refresh credits

@@ -3,44 +3,68 @@
 const { it } = require('node:test')
 const assert = require('node:assert/strict')
 const childProcess = require('node:child_process')
-const { createHash } = require('node:crypto')
 const fs = require('node:fs')
+const { join, resolve } = require('node:path')
 const timers = require('node:timers/promises')
 const contributors = require('#contributors/index')
-const { baseCommit, latestBase, originalCommit, updatedCommit, replacedCommit, mergeCommit, releaseUrl } = require('../../../utils/constants.ts')
+const {
+  baseCommit, latestBase, originalCommit, updatedCommit, replacedCommit, mergeCommit,
+  releaseUrl, masterRefspec, releasePrView,
+  stableVersion, nextMajor, betaVersion, nextBeta,
+  prereleasePreviews, tagPreviews, invalidReleaseCommands, prereleaseContinuationPreviews,
+  tarball, integrity
+} = require('../../../utils/constants.ts')
 const { MERGE_TIMEOUT_MS } = require('../../../../scripts/release/constants.ts')
-const { runRelease, publishRelease } = require('../../../../scripts/release/index.ts')
+const { main, runRelease, verifyRelease, publishRelease } = require('../../../../scripts/release/index.ts')
 const releaseScript = require.resolve('../../../../scripts/release/index.ts')
 
-const masterRefspec = 'refs/heads/master:refs/remotes/origin/master'
-const stableVersion = '7.6.5'
-const nextMajor = '8.0.0'
-const betaVersion = `${nextMajor}-beta.0`
-const nextBeta = `${nextMajor}-beta.1`
+function releaseCliFixture (t: import('node:test').TestContext) {
+  const coverage = resolve('coverage')
+  fs.mkdirSync(coverage, { recursive: true })
+  const cwd = fs.mkdtempSync(join(coverage, 'release-cli-'))
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
+  const manifest = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+  const setVersion = (version: string) => {
+    const fixture = { ...manifest, version }
+    fs.writeFileSync(join(cwd, 'package.json'), JSON.stringify(fixture))
+  }
+  const fixture = { cwd, setVersion }
+  return fixture
+}
 
-it('runs the release command from the shell and reports invalid input', () => {
-  const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version
-  const beta = childProcess.execFileSync(process.execPath, [releaseScript, 'beta', '--dry-run'], { encoding: 'utf8' })
-  const tag = childProcess.execFileSync(process.execPath, [releaseScript, 'tag', '--dry-run'], { encoding: 'utf8' })
-  const recovery = childProcess.execFileSync(process.execPath, [releaseScript, 'tag', '--commit', updatedCommit, '--dry-run'], { encoding: 'utf8' })
-  assert.match(beta, /Would open release\/v\d+\.\d+\.\d+-beta\.\d+/)
-  assert.ok(tag.includes(`Would tag the merged release commit v${version}`))
-  assert.ok(recovery.includes(`Would tag commit ${updatedCommit} v${version}`))
+function assertReleasePreview (cwd: string, args: readonly string[], version: string) {
+  const command = [releaseScript, ...args, '--dry-run']
+  const preview = childProcess.execFileSync(process.execPath, command, { cwd, encoding: 'utf8' })
+  const tags = Array.from(preview.matchAll(/Would (?:open release\/|tag the merged release commit )(\S+) and /g), match => match[1])
+  const tag = `v${version}`
+  assert.deepEqual(tags, [tag, tag], preview)
+}
 
-  const cases: [string[], RegExp][] = [
-    [[], /Choose patch, minor, major, beta or tag/],
-    [['patch', stableVersion], /Only tag accepts one version/],
-    [['tag', 'invalid', '--dry-run'], /Expected a stable or beta version/],
-    [['beta', '--commit', updatedCommit], /Only tag accepts --commit/],
-    [['tag', '--commit', 'HEAD'], /Expected a full commit SHA/],
-    [['publish'], /Missing release metadata/]
-  ]
-  for (const [args, message] of cases) {
-    const result = childProcess.spawnSync(process.execPath, [releaseScript, ...args], {
-      encoding: 'utf8', env: { ...process.env, RELEASE_TAG: '' }
-    })
+it('runs the release command from the shell and reports invalid input', t => {
+  const { cwd, setVersion } = releaseCliFixture(t)
+  setVersion(stableVersion)
+  for (const [args, version] of prereleasePreviews) {
+    assertReleasePreview(cwd, args, version)
+  }
+  for (const [args, message] of tagPreviews) {
+    const preview = childProcess.execFileSync(process.execPath, [releaseScript, ...args, '--dry-run'], { cwd, encoding: 'utf8' })
+    assert.ok(preview.includes(message), preview)
+  }
+
+  const env = { ...process.env, RELEASE_TAG: '' }
+  const options = { cwd, encoding: 'utf8', env }
+  for (const [args, message] of invalidReleaseCommands) {
+    const result = childProcess.spawnSync(process.execPath, [releaseScript, ...args], options)
     assert.equal(result.status, 1, result.stderr)
     assert.match(result.stderr, message)
+  }
+})
+
+it('continues a prerelease within its version line and starts a new line when requested', t => {
+  const { cwd, setVersion } = releaseCliFixture(t)
+  for (const [current, args, version] of prereleaseContinuationPreviews) {
+    setVersion(current)
+    assertReleasePreview(cwd, args, version)
   }
 })
 
@@ -98,16 +122,17 @@ it('previews the first beta and increments an existing beta', async t => {
   })
 })
 
-it('requires explicit major promotion from a beta', async t => {
+it('lets release-it choose the stable version when the current version is a beta', async t => {
   const exec = mockRelease(t, betaVersion, {
+    'release-it patch --no-git --release-version': nextMajor,
+    'release-it minor --no-git --release-version': nextMajor,
     'release-it major --no-git --release-version': nextMajor,
     [`release-it ${nextMajor} --no-git --ci --dry-run`]: ''
   })
-  await assert.rejects(runRelease(['patch']), /npm run release -- major/)
-  await assert.rejects(runRelease(['minor', '--dry-run']), /npm run release -- major/)
-  assert.equal(exec.mock.callCount(), 0)
+  await runRelease(['patch', '--dry-run'])
+  await runRelease(['minor', '--dry-run'])
   await runRelease(['major', '--dry-run'])
-  assert.equal(exec.mock.callCount(), 2)
+  assert.equal(exec.mock.callCount(), 6)
 })
 
 function releaseResponses (version: string) {
@@ -149,8 +174,6 @@ function mergeCandidate (oid: string, statusCheckRollup: ReturnType<typeof integ
   return { isCrossRepository: false, mergeCommit: { oid }, statusCheckRollup }
 }
 
-const view = `gh pr view ${releaseUrl} --json headRefOid,baseRefName,baseRefOid,state,mergeStateStatus,mergeCommit,statusCheckRollup`
-
 it('checks the checkout and existing tags before starting a release', async t => {
   const unsafe = [
     ['git remote get-url origin', 'git@github.com:example/koa.git', /Expected origin/],
@@ -184,13 +207,14 @@ it('waits for package integration and ignores unrelated failures before merging'
   ]
   const exec = mockRelease(t, stableVersion, {
     ...releaseResponses(betaVersion),
-    [view]: states,
+    'release-it major --preRelease=beta --no-git --release-version': betaVersion,
+    [releasePrView]: states,
     [`gh api repos/koajs/koa/commits/${updatedCommit}`]: JSON.stringify({ parents: [{ sha: originalCommit }, { sha: latestBase }] }),
     [`git merge-base --is-ancestor ${baseCommit} ${latestBase}`]: '',
     [`git merge-base --is-ancestor ${latestBase} origin/master`]: '',
     'git show origin/master:package.json': JSON.stringify({ version: stableVersion })
   })
-  await runRelease(['beta'])
+  await runRelease(['major', '--pre=beta'])
   const args = exec.mock.calls.map(call => call.arguments[1])
   const merge = args.findIndex(([command, subcommand]) => command === 'pr' && subcommand === 'merge')
   const checks = args.map(([command, subcommand], index) => command === 'pr' && subcommand === 'view' ? index : -1).filter(index => index >= 0)
@@ -205,7 +229,7 @@ it('waits for package integration and ignores unrelated failures before merging'
 it('stops when another release changes the version on master', async t => {
   const exec = mockRelease(t, stableVersion, {
     ...releaseResponses(betaVersion),
-    [view]: snapshot(originalCommit, 'CLEAN', undefined, [integrationCheck('SUCCESS')]),
+    [releasePrView]: snapshot(originalCommit, 'CLEAN', undefined, [integrationCheck('SUCCESS')]),
     'git show origin/master:package.json': JSON.stringify({ version: nextMajor })
   })
   await assert.rejects(runRelease(['beta']), /Start a new release from master/)
@@ -214,13 +238,13 @@ it('stops when another release changes the version on master', async t => {
 
 it('rejects a replaced PR head without tagging or pushing', async t => {
   await t.test('before requesting a branch update', async t => {
-    mockRelease(t, stableVersion, { ...releaseResponses(betaVersion), [view]: snapshot(replacedCommit, 'CLEAN') })
+    mockRelease(t, stableVersion, { ...releaseResponses(betaVersion), [releasePrView]: snapshot(replacedCommit, 'CLEAN') })
     await assert.rejects(runRelease(['beta']), /release PR head changed/)
   })
   await t.test('during a requested branch update', async t => {
     mockRelease(t, stableVersion, {
       ...releaseResponses(betaVersion),
-      [view]: [snapshot(originalCommit, 'BEHIND'), snapshot(updatedCommit, 'CLEAN')],
+      [releasePrView]: [snapshot(originalCommit, 'BEHIND'), snapshot(updatedCommit, 'CLEAN')],
       [`gh api repos/koajs/koa/commits/${updatedCommit}`]: JSON.stringify({ parents: [{ sha: replacedCommit }, { sha: baseCommit }] })
     })
     await assert.rejects(runRelease(['beta']), /Unexpected release branch update/)
@@ -237,7 +261,7 @@ it('stops before tagging if the release PR stops being eligible', async t => {
   ] as const
   for (const [pr, message] of cases) {
     await t.test(message.source, async t => {
-      mockRelease(t, stableVersion, { ...releaseResponses(betaVersion), [view]: JSON.stringify(pr) })
+      mockRelease(t, stableVersion, { ...releaseResponses(betaVersion), [releasePrView]: JSON.stringify(pr) })
       await assert.rejects(runRelease(['beta']), message)
     })
   }
@@ -245,7 +269,7 @@ it('stops before tagging if the release PR stops being eligible', async t => {
 
 it('times out an unrecoverable wait without tagging the release', async t => {
   t.mock.timers.enable({ apis: ['Date'] })
-  mockRelease(t, stableVersion, { ...releaseResponses(betaVersion), [view]: snapshot(originalCommit, 'BLOCKED') })
+  mockRelease(t, stableVersion, { ...releaseResponses(betaVersion), [releasePrView]: snapshot(originalCommit, 'BLOCKED') })
   timers.setTimeout.mock.mockImplementation(async () => t.mock.timers.tick(MERGE_TIMEOUT_MS))
   await assert.rejects(runRelease(['beta']), /Timed out waiting for/)
 })
@@ -262,7 +286,7 @@ it('refuses to tag a merged release PR with the wrong package version', async t 
 
 it('stops before merging when an update brings in uncredited contributors', async t => {
   const states = [snapshot(originalCommit, 'BEHIND'), snapshot(updatedCommit, 'CLEAN')]
-  const exec = mockRelease(t, stableVersion, { ...releaseResponses(betaVersion), [view]: states })
+  const exec = mockRelease(t, stableVersion, { ...releaseResponses(betaVersion), [releasePrView]: states })
   contributors.checkReleaseCredits.mock.mockImplementation(async () => { throw new Error('Stale credits') })
   await assert.rejects(runRelease(['beta']), /Stale credits/)
   const calls = exec.mock.calls.map(call => call.arguments[1].slice(0, 2).join(' '))
@@ -345,8 +369,71 @@ it('retries pushing the release tag only when the local tag matches the merged c
   assert.deepEqual(gitWrites, ['push'])
 })
 
-const tarball = Buffer.from('tested tarball')
-const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`
+function mockReleaseVerification (t: import('node:test').TestContext, options: {
+  version: string, branch: string, configuredTag?: string, taggedCommit?: string
+}) {
+  const { version, branch, configuredTag, taggedCommit } = options
+  const publishConfig = { tag: configuredTag }
+  const contents = JSON.stringify({ version, publishConfig })
+  const tagTarget = taggedCommit ?? mergeCommit
+  t.mock.method(fs, 'readFileSync', () => contents)
+  t.mock.method(childProcess, 'execFileSync', (command: string, args: string[]) => {
+    assert.equal(command, 'git')
+    if (args[1] === 'HEAD') return mergeCommit
+    assert.deepEqual(args, ['rev-parse', `refs/tags/v${version}^{commit}`])
+    return tagTarget
+  })
+  t.mock.method(childProcess, 'spawnSync', (command: string, args: string[]) => {
+    assert.equal(command, 'git')
+    assert.deepEqual(args.slice(0, 3), ['merge-base', '--is-ancestor', mergeCommit])
+    const status = args[3] === `refs/remotes/origin/${branch}` ? 0 : 1
+    const result = { status }
+    return result
+  })
+  const append = t.mock.method(fs, 'appendFileSync', () => undefined)
+  return append
+}
+
+function verificationEnv (version: string) {
+  const tag = `v${version}`
+  const env = { RELEASE_TAG: tag, DEFAULT_BRANCH: 'master', GITHUB_OUTPUT: 'output' }
+  return env
+}
+
+it('verifies release branches and writes the npm channel to GitHub Actions', async t => {
+  const cases = [
+    [nextMajor, 'master', undefined, 'latest', false],
+    ['2.16.4', 'v2.x', 'latest-2', 'latest-2', false],
+    [betaVersion, 'master', undefined, 'beta', true],
+    [`${nextMajor}-alpha.0`, 'master', undefined, 'alpha', true],
+    [`${nextMajor}-0`, 'master', undefined, 'next', true]
+  ] as const
+  for (const [version, branch, configuredTag, channel, prerelease] of cases) {
+    await t.test(version, t => {
+      const append = mockReleaseVerification(t, { version, branch, configuredTag })
+      verifyRelease(verificationEnv(version))
+      const outputs = `commit=${mergeCommit}\ndist-tag=${channel}\nprerelease=${prerelease}\n`
+      assert.deepEqual(append.mock.calls[0].arguments, ['output', outputs])
+    })
+  }
+})
+
+it('rejects invalid release metadata before setting workflow outputs', async t => {
+  const cases = [
+    [nextMajor, betaVersion, 'master', undefined, mergeCommit, /does not match package version/],
+    ['8.0.0-rc.0', '8.0.0-rc.0', 'master', undefined, mergeCommit, /does not match package version/],
+    [nextMajor, nextMajor, 'master', 'bad tag', mergeCommit, /Invalid npm dist-tag/],
+    [nextMajor, nextMajor, 'master', undefined, replacedCommit, /does not point to the checkout/],
+    [betaVersion, betaVersion, 'v8.x', undefined, mergeCommit, /must point to a commit on a release branch/]
+  ] as const
+  for (const [version, requested, branch, configuredTag, taggedCommit, message] of cases) {
+    await t.test(message.source, t => {
+      const append = mockReleaseVerification(t, { version, branch, configuredTag, taggedCommit })
+      assert.throws(() => verifyRelease(verificationEnv(requested)), message)
+      assert.equal(append.mock.callCount(), 0)
+    })
+  }
+})
 
 function npmMetadata (distTag: string, version: string, publishedIntegrity = integrity) {
   return { 'dist-tags': { [distTag]: version }, versions: { [version]: { dist: { integrity: publishedIntegrity } } } }
@@ -371,11 +458,13 @@ function publication (version: string, distTag: string) {
   return { RELEASE_TAG: `v${version}`, RELEASE_COMMIT: mergeCommit, DIST_TAG: distTag, TARBALL: 'koa.tgz', INTEGRITY: integrity }
 }
 
-it('publishes stable versions to latest and betas to beta', async t => {
+it('publishes stable and prerelease versions to their own npm channels', async t => {
   const cases = [
     ['latest', '3.9.0', 'latest', '3.10.0'],
     ['latest', '3.3.1', 'beta', '4.0.0-beta.0'],
-    ['beta', '4.0.0-beta.9', 'beta', '4.0.0-beta.10']
+    ['beta', '4.0.0-beta.9', 'beta', '4.0.0-beta.10'],
+    ['alpha', '4.0.0-alpha.9', 'alpha', '4.0.0-alpha.10'],
+    ['next', '4.0.0-9', 'next', '4.0.0-10']
   ]
   for (const [currentTag, current, tag, version] of cases) {
     await t.test(version, async t => {
@@ -392,7 +481,7 @@ it('publishes stable versions to latest and betas to beta', async t => {
 it('skips republishing the same artifact and rejects a different one', async t => {
   const release = publication('4.0.0', 'latest')
   const exec = mockPublish(t, npmMetadata('latest', '4.0.0'), npmMetadata('latest', '4.0.0', 'sha512-other'))
-  await publishRelease(release)
+  await main(['publish'], release)
   await assert.rejects(publishRelease(release), /differs from the release tarball/)
   assert.deepEqual(exec.mock.calls.map(call => call.arguments[0]), ['gh', 'gh'])
 })
