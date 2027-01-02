@@ -313,9 +313,9 @@ function respondBody<State> (ctx: KoaContext<State>, body: unknown) {
 }
 
 function getResponseStream (body: unknown) {
-  if (body instanceof Blob) return Stream.Readable.from(body.stream())
-  if (isReadableStream(body)) return Stream.Readable.from(body)
-  if (isFetchResponse(body)) return Stream.Readable.from(body.body || '')
+  if (body instanceof Blob) return Stream.Readable.fromWeb(body.stream())
+  if (isReadableStream(body)) return Stream.Readable.fromWeb(body)
+  if (isFetchResponse(body)) return body.body ? Stream.Readable.fromWeb(body.body) : Stream.Readable.from('')
   if (isStream(body)) return body as Stream.Readable
 }
 
