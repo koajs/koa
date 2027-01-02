@@ -142,7 +142,8 @@ ctx.response.status = 204;
 
 The default status is `404` when no body is set. Assigning a body other
 than `null` or `undefined` sets the status to `200` unless you already set
-one. A Fetch `Response` supplies its own status.
+one. A Fetch `Response` supplies its own status. Its headers replace existing
+ones, except that its `Set-Cookie` values are added to cookies you already set.
 
 If the response type is already `application/json` and the status allows a
 body, assigning `null` or `undefined` produces the JSON value `null` and

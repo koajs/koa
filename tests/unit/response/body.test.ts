@@ -422,6 +422,25 @@ describe('res.body=', () => {
       assert.strictEqual(res.header['set-cookie'], 'a=1; Path=/')
     })
 
+    it('should keep cookies set before the Response', () => {
+      const res = response()
+      res.set('Set-Cookie', 'sid=1; Path=/')
+      const headers = new Headers()
+      headers.append('Set-Cookie', 'a=1; Path=/')
+      headers.append('Set-Cookie', 'b=2; Path=/')
+      res.body = new Response(null, { status: 200, headers })
+      assert.deepStrictEqual(res.header['set-cookie'], ['sid=1; Path=/', 'a=1; Path=/', 'b=2; Path=/'])
+    })
+
+    it('should not repeat cookies when the same Response is set again', () => {
+      const res = response()
+      res.set('Set-Cookie', 'sid=1; Path=/')
+      const body = new Response(null, { status: 200, headers: { 'Set-Cookie': 'a=1; Path=/' } })
+      res.body = body
+      res.body = body
+      assert.deepStrictEqual(res.header['set-cookie'], ['sid=1; Path=/', 'a=1; Path=/'])
+    })
+
     it('should redirect', () => {
       const res = response()
       res.body = Response.redirect('https://www.example.com/', 301)
